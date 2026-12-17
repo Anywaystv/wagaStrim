@@ -58,11 +58,14 @@ func isKeyframe(mime string, payload []byte) bool {
 	}
 }
 
+func h265RecoveryUnit(nalType byte) bool {
+	return (nalType >= h265IRAPFirst && nalType <= h265IRAPLast) ||
+		(nalType >= h265VPS && nalType <= h265PPS)
+}
+
 func h265Keyframe(payload []byte) bool {
 	switch nalType := (payload[0] >> h265TypeShift) & h265TypeMask; {
-	case nalType >= h265IRAPFirst && nalType <= h265IRAPLast:
-		return true
-	case nalType >= h265VPS && nalType <= h265PPS:
+	case h265RecoveryUnit(nalType):
 		return true
 	case nalType == h265AP:
 		return h265AggregationHasKeyframe(payload)
@@ -87,8 +90,7 @@ func h265AggregationHasKeyframe(payload []byte) bool {
 		}
 
 		nalType := (payload[offset] >> h265TypeShift) & h265TypeMask
-		if (nalType >= h265IRAPFirst && nalType <= h265IRAPLast) ||
-			(nalType >= h265VPS && nalType <= h265PPS) {
+		if h265RecoveryUnit(nalType) {
 			return true
 		}
 
@@ -99,7 +101,7 @@ func h265AggregationHasKeyframe(payload []byte) bool {
 }
 
 // h265FragmentStartsKeyframe reports whether this is the first fragment of an
-// IRAP picture. The fragmentation header is the third byte, after the two byte
+// IRAP picture or parameter set. The fragmentation header is the third byte, after the two byte
 // payload header.
 func h265FragmentStartsKeyframe(payload []byte) bool {
 	const minLen = 3
@@ -110,7 +112,7 @@ func h265FragmentStartsKeyframe(payload []byte) bool {
 
 	nalType := payload[2] & h265FUType
 
-	return nalType >= h265IRAPFirst && nalType <= h265IRAPLast
+	return h265RecoveryUnit(nalType)
 }
 
 func h264Keyframe(payload []byte) bool {
@@ -149,7 +151,7 @@ func stapaHasKeyframe(payload []byte) bool {
 	return false
 }
 
-// fuaStartsKeyframe reports whether this is the first fragment of an IDR.
+// fuaStartsKeyframe reports whether this is the first fragment of an IDR or SPS.
 func fuaStartsKeyframe(payload []byte) bool {
 	const minLen = 2
 
@@ -161,5 +163,7 @@ func fuaStartsKeyframe(payload []byte) bool {
 		return false
 	}
 
-	return payload[1]&h264TypeMask == h264IDR
+	nalType := payload[1] & h264TypeMask
+
+	return nalType == h264IDR || nalType == h264SPS
 }
