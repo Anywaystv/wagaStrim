@@ -113,11 +113,15 @@ document.addEventListener("change", (ev) => {
 
 // Poll rather than stream: one small request a second costs less than holding a
 // socket open for a page that is usually not being looked at.
+let pollSequence = 0, lastReport = 0;
 async function poll() {
+  const sequence = ++pollSequence;
   const res = await fetch("/api/stats");
   if (!res.ok) return;
 
   const all = await res.json();
+  if (sequence < lastReport) return;
+  lastReport = sequence;
 
   for (const card of document.querySelectorAll("section[data-id]")) {
     const snap = all[card.dataset.id];
@@ -178,6 +182,8 @@ document.getElementById("check").addEventListener("click", async (ev) => {
   const status = document.getElementById("reach-status");
   out.replaceChildren();
   status.textContent = "Checking";
+  const button = ev.target;
+  button.disabled = true;
 
   try {
     const res = await fetch("/api/reachability");
@@ -219,10 +225,13 @@ document.getElementById("check").addEventListener("click", async (ev) => {
         if (!box.classList.contains("masked")) box.textContent = link.href;
       }
     }
+    button.textContent = "Check";
   } catch (err) {
     out.textContent = "Could not check: " + err;
     status.textContent = "Check failed.";
-    ev.target.textContent = "Retry";
+    button.textContent = "Retry";
+  } finally {
+    button.disabled = false;
   }
 });
 
