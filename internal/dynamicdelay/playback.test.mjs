@@ -379,3 +379,29 @@ test("video keeps cadence through audio clock jitter and releases frames on seek
   assert.equal(next, null);
   assert.equal(removed, true);
 });
+
+test("late join waits for a usable keyframe even with reordered deltas", async t => {
+  const decoded = [];
+  mockGlobals(t, {
+    VideoDecoder: class {
+      decodeQueueSize = 0;
+      configure() { this.state = "configured"; }
+      addEventListener() {}
+      decode(chunk) { decoded.push(chunk.type); }
+    },
+    EncodedVideoChunk: class {
+      constructor(options) { Object.assign(this, options); this.byteLength = options.data.length; }
+    },
+  });
+  const { scope, forwarded, writer } = await startWorker(t, {
+    kind: "video", mime: "video/H264", rate: 90000, timestamp: 3000,
+  });
+  for (const [stamp, type] of [[0,"key"], [3000,"delta"], [93000,"key"], [90000,"delta"], [96000,"delta"]]) {
+    await writer.write({ type, data: new Uint8Array([0,0,0,1,0x67,0x42,0xe0,0x28,0]).buffer,
+      getMetadata: () => ({ rtpTimestamp: stamp }) });
+  }
+  scope.onmessage({ data: { horizon: 1.5 } });
+  await writer.close();
+  assert.deepEqual(decoded, ["key", "delta"]);
+  assert.equal(forwarded.length, 5);
+});

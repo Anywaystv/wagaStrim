@@ -419,7 +419,7 @@ function receive({ readable, writable, options }) {
   };
   let decoder;
   if (kind === "video") {
-    let errors = 0;
+    let errors = 0, needsKey = true;
     const createDecoder = () => {
       const next = new VideoDecoder({
         output: frame => { errors = 0; postMessage({ frame }, [frame]); },
@@ -439,6 +439,7 @@ function receive({ readable, writable, options }) {
         // A failed decoder cannot be reset. Resume with a fresh keyframe.
         for (const chunk of chunks.splice(0, key)) compressed -= chunk.byteLength;
         decoder = createDecoder();
+        needsKey = true;
         decoder.configure(config);
       }
       if (decoder.state !== "configured") return;
@@ -447,6 +448,7 @@ function receive({ readable, writable, options }) {
         if (key > 0) {
           for (const chunk of chunks.splice(0, key)) compressed -= chunk.byteLength;
           decoder.reset();
+          needsKey = true;
           decoder.configure(config);
         }
       }
@@ -454,7 +456,10 @@ function receive({ readable, writable, options }) {
       while (chunks.length && chunks[0].timestamp <= (horizon - 0.2) * 1e6 && decoder.decodeQueueSize < 4) {
         const chunk = chunks.shift();
         compressed -= chunk.byteLength;
+        // A retransmitted delta can sort ahead of the first queued keyframe.
+        if (needsKey && chunk.type !== "key") continue;
         decoder.decode(chunk);
+        needsKey = false;
         decodedTime = chunk.timestamp;
       }
     };
@@ -466,7 +471,7 @@ function receive({ readable, writable, options }) {
       const raw = new Uint8Array(frame.data);
       if (raw.length > 8 * 1024 * 1024) throw new Error("Encoded frame too large");
       if (kind === "video") {
-        if (!config && frame.type === "key") {
+        if (!config && time >= 0 && frame.type === "key") {
           const codec = videoCodec(raw, clock.mime);
           if (!codec) throw new Error("Video keyframe has no sequence header");
           config = { codec, optimizeForLatency: true };
