@@ -31,6 +31,7 @@ type Buffer struct {
 	baseWall   time.Time
 	senderRTP  uint32
 	senderNTP  uint64
+	reportNTP  uint64 // Latest report, including one awaiting confirmation.
 	clockReset bool
 	clockEpoch uint64
 

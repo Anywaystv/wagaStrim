@@ -211,3 +211,45 @@ func TestSenderTimestampResetDoesNotRebaseHealthyVideo(t *testing.T) {
 	audio.Push(packet(2, 0, 1))
 	assert.Equal(t, video.playoutOf(7*testClock), audio.playoutOf(0))
 }
+
+func TestSenderStallKeepsBufferedAudioInSync(t *testing.T) {
+	hub, _ := livePublisher(t)
+	video, audio := clockBuffers(t, hub, time.Now(), "video/H264")
+	const ntp = uint64(4_000_000_000) << 32
+	for _, buf := range []*Buffer{video, audio} {
+		buf.SenderReport(0, ntp)
+		buf.Push(packet(1, 0, idr()...))
+	}
+	video.Correct()
+	clocks := hub.Playback("cam").Clocks
+
+	// Only 200 ms of audio advanced in one second.
+	audio.SenderReport(9600, ntp+(1<<32))
+	video.Correct()
+	assert.Equal(t, clocks, hub.Playback("cam").Clocks)
+	assert.Equal(t, video.queue[0].playAt, audio.queue[0].playAt)
+
+	// A duplicate cannot confirm the change. The next report catches up.
+	audio.SenderReport(9600, ntp+(1<<32))
+	audio.SenderReport(96000, ntp+(2<<32))
+	video.Correct()
+	assert.Equal(t, clocks, hub.Playback("cam").Clocks)
+	assert.Equal(t, video.queue[0].playAt, audio.queue[0].playAt)
+}
+
+func TestSenderStallConfirmation(t *testing.T) {
+	const ntp = uint64(4_000_000_000) << 32
+	audio := NewBuffer(2*time.Second, 48000, "audio/opus", nil)
+	defer audio.Close()
+	audio.SenderReport(0, ntp)
+	audio.SenderReport(9600, ntp+(1<<32))
+	audio.SenderReport(9600, ntp+(1<<32))
+	audio.SenderReport(4800, ntp+(1<<31))
+	assert.Equal(t, ntp, audio.senderNTP)
+
+	// The lag persists on the next fresh report.
+	audio.SenderReport(57600, ntp+(2<<32))
+	assert.Equal(t, ntp+(2<<32), audio.senderNTP)
+	assert.Equal(t, uint32(57600), audio.senderRTP)
+	assert.False(t, audio.clockReset)
+}
