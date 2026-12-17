@@ -43,6 +43,8 @@ func TestH264ParameterSetPassThrough(t *testing.T) {
 
 	for name, next := range map[string]*rtp.Packet{
 		"gap":        packet(3, 10, 0x7c, 0x47, 2),
+		"priority":   packet(2, 10, 0x5c, 0x47, 2),
+		"new start":  packet(2, 10, 0x7c, 0x87, 2),
 		"timestamp":  packet(2, 11, 0x7c, 0x47, 2),
 		"type":       packet(2, 10, 0x7c, 0x48, 2),
 		"truncated":  packet(2, 10, 0x7c),
