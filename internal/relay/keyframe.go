@@ -64,15 +64,13 @@ func h265RecoveryUnit(nalType byte) bool {
 }
 
 func h265Keyframe(payload []byte) bool {
-	switch nalType := (payload[0] >> h265TypeShift) & h265TypeMask; {
-	case h265RecoveryUnit(nalType):
-		return true
-	case nalType == h265AP:
+	switch nalType := (payload[0] >> h265TypeShift) & h265TypeMask; nalType {
+	case h265AP:
 		return h265AggregationHasKeyframe(payload)
-	case nalType == h265FU:
+	case h265FU:
 		return h265FragmentStartsKeyframe(payload)
 	default:
-		return false
+		return h265RecoveryUnit(nalType)
 	}
 }
 
@@ -100,9 +98,7 @@ func h265AggregationHasKeyframe(payload []byte) bool {
 	return false
 }
 
-// h265FragmentStartsKeyframe reports whether this is the first fragment of an
-// IRAP picture or parameter set. The fragmentation header is the third byte, after the two byte
-// payload header.
+// The H.265 fragment header follows the two-byte payload header.
 func h265FragmentStartsKeyframe(payload []byte) bool {
 	const minLen = 3
 
@@ -110,9 +106,7 @@ func h265FragmentStartsKeyframe(payload []byte) bool {
 		return false
 	}
 
-	nalType := payload[2] & h265FUType
-
-	return h265RecoveryUnit(nalType)
+	return h265RecoveryUnit(payload[2] & h265FUType)
 }
 
 func h264Keyframe(payload []byte) bool {
@@ -155,11 +149,7 @@ func stapaHasKeyframe(payload []byte) bool {
 func fuaStartsKeyframe(payload []byte) bool {
 	const minLen = 2
 
-	if len(payload) < minLen {
-		return false
-	}
-
-	if payload[1]&h264FUStartBit == 0 {
+	if len(payload) < minLen || payload[1]&h264FUStartBit == 0 {
 		return false
 	}
 
