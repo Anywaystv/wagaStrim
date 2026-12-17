@@ -17,9 +17,11 @@ func TestRecoveryRemovalIsScopedAcrossPathsAndAddressReuse(t *testing.T) {
 	cellular, other := recoverySocketPair(t)
 	cellular.recoveryState = wifi.recoveryState
 	wifi.conns = []*recoveryConn{wifi, cellular}
+	// Let ICE read the raw sockets. Reading through recoveryConn would race
+	// this test for the queued datagrams whose removal we are checking.
 	underlying := ice.NewMultiUDPMuxDefault(
-		ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: wifi}),
-		ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: cellular}),
+		ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: wifi.UDPConn}),
+		ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: cellular.UDPConn}),
 	)
 	mux := newRecoveryMux(underlying, wifi.recoveryState)
 	t.Cleanup(func() { require.NoError(t, mux.Close()) })
@@ -58,7 +60,7 @@ func TestRecoveryRemovalIsScopedAcrossPathsAndAddressReuse(t *testing.T) {
 	assert.Len(t, wifi.streams, 1)
 	assert.Len(t, wifi.groups, 1)
 	assert.Len(t, wifi.groupOrder, 1)
-	assert.Len(t, wifi.ready, 1)
+	assert.Equal(t, []recoveredDatagram{{identity: "ice:old-other:phone"}}, wifi.ready)
 	assert.Len(t, wifi.deliveries, 1)
 	assert.True(t, wifi.active["old-other"])
 	wifi.mu.Unlock()
