@@ -78,7 +78,7 @@ test("shared backward resets refresh both clocks after an hour of playback", () 
     "an accepted common clock correction must not make later reordered packets look like a reset");
 });
 
-test("video worker orders retransmitted frames before decoding and forwards every frame to WebRTC", async t => {
+async function startVideoWorker(t, timestamp = 0) {
   const decoded = [], decoders = [];
   mockGlobals(t, {
     VideoDecoder: class {
@@ -94,11 +94,16 @@ test("video worker orders retransmitted frames before decoding and forwards ever
       constructor(options) { Object.assign(this, options); this.byteLength = options.data.length; }
     },
   });
-  const { scope, messages, forwarded, writer } = await startWorker(t, { kind: "video", mime: "video/H264", rate: 90000 });
-  const send = (stamp, type = "delta") => writer.write({ type,
+  const worker = await startWorker(t, { kind: "video", mime: "video/H264", rate: 90000, timestamp });
+  const send = (stamp, type = "delta") => worker.writer.write({ type,
     data: new Uint8Array([0,0,0,1,0x67,0x42,0xe0,0x28,0]).buffer,
     getMetadata: () => ({ rtpTimestamp: stamp }),
   });
+  return { ...worker, decoded, decoders, send };
+}
+
+test("video worker orders retransmitted frames before decoding and forwards every frame to WebRTC", async t => {
+  const { scope, messages, forwarded, writer, decoded, decoders, send } = await startVideoWorker(t);
   await send(0, "key");
   // Captured failure: a delta arrived before its keyframe, then several duplicates.
   await send(783000);
@@ -136,6 +141,19 @@ test("video worker orders retransmitted frames before decoding and forwards ever
   }
   assert.deepEqual(messages, [{ error: "Cannot decode video" }], "repeated decoder failure still falls back");
   await writer.close();
+});
+
+test("late join waits for a usable keyframe even with reordered deltas", async t => {
+  const { scope, forwarded, writer, decoded, send } = await startVideoWorker(t, 3000);
+  await send(0, "key"); // Before the playback clock starts.
+  await send(3000);
+  await send(93000, "key");
+  await send(90000); // Arrives late and sorts before the keyframe.
+  await send(96000);
+  scope.onmessage({ data: { horizon: 1.5 } });
+  await writer.close();
+  assert.deepEqual(decoded, [1000000, 1033333]);
+  assert.equal(forwarded.length, 5);
 });
 
 test("late joining preserves A/V offset across random RTP origins and wraps", () => {
@@ -378,30 +396,4 @@ test("video keeps cadence through audio clock jitter and releases frames on seek
   assert.equal(made, closed);
   assert.equal(next, null);
   assert.equal(removed, true);
-});
-
-test("late join waits for a usable keyframe even with reordered deltas", async t => {
-  const decoded = [];
-  mockGlobals(t, {
-    VideoDecoder: class {
-      decodeQueueSize = 0;
-      configure() { this.state = "configured"; }
-      addEventListener() {}
-      decode(chunk) { decoded.push(chunk.type); }
-    },
-    EncodedVideoChunk: class {
-      constructor(options) { Object.assign(this, options); this.byteLength = options.data.length; }
-    },
-  });
-  const { scope, forwarded, writer } = await startWorker(t, {
-    kind: "video", mime: "video/H264", rate: 90000, timestamp: 3000,
-  });
-  for (const [stamp, type] of [[0,"key"], [3000,"delta"], [93000,"key"], [90000,"delta"], [96000,"delta"]]) {
-    await writer.write({ type, data: new Uint8Array([0,0,0,1,0x67,0x42,0xe0,0x28,0]).buffer,
-      getMetadata: () => ({ rtpTimestamp: stamp }) });
-  }
-  scope.onmessage({ data: { horizon: 1.5 } });
-  await writer.close();
-  assert.deepEqual(decoded, ["key", "delta"]);
-  assert.equal(forwarded.length, 5);
 });
