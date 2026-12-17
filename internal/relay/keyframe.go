@@ -5,13 +5,13 @@ package relay
 
 import "strings"
 
-// This is the only place in the relay that looks inside a payload. Everywhere
-// else packets are opaque bytes. Drift correction needs to know where it can
-// resume without showing corrupt video, and that means finding a keyframe.
+// Drift correction looks for a safe place to resume video.
 const (
 	h264TypeMask   = 0x1F
 	h264IDR        = 5
 	h264SPS        = 7
+	h264PPS        = 8
+	h264FUEndBit   = 0x40
 	h264STAPA      = 24
 	h264FUA        = 28
 	h264FUStartBit = 0x80
