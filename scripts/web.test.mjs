@@ -108,6 +108,34 @@ test("camera summary is in the header and reachability has a privacy warning", (
   assert.ok(html.includes("(don't show on stream)"));
 });
 
+test("key rotation disables stale links without affecting other streams", async () => {
+  const nodes = dashboardNodes();
+  const cards = ["one", "two"].map(id => ({
+    dataset: { id, keyVersion: "initial" },
+    box: { dataset: { secret: id }, textContent: id },
+    button: { disabled: false },
+    querySelector: () => element(),
+    querySelectorAll(selector) { return selector.startsWith(".secret") ? [this.box] : [this.button]; },
+  }));
+  const stats = { one: { keyVersion: "rotated" }, two: { keyVersion: "initial" } };
+  const context = {
+    document: {
+      addEventListener() {}, getElementById: id => nodes[id],
+      querySelectorAll: selector => selector === "section[data-id]" ? cards : [],
+    },
+    fetch: async () => ({ ok: true, json: async () => stats }),
+    setInterval() {}, console,
+  };
+  runInNewContext(read("internal/ui/web/app.js"), context);
+  await context.poll();
+  assert.equal(cards[0].box.dataset.secret, undefined);
+  assert.notEqual(cards[0].box.textContent, "one");
+  assert.equal(cards[0].button.disabled, true);
+  assert.equal(cards[1].button.disabled, false);
+  assert.equal(cards[1].box.dataset.secret, "two");
+  assert.equal(nodes["refresh-streams"].hidden, false);
+});
+
 test("header media status follows live and idle stats", async () => {
   const nodes = dashboardNodes();
   let stats = {};

@@ -8,7 +8,9 @@ package ui
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,6 +53,8 @@ type Server struct {
 
 // pageData is what the template sees.
 type pageData struct {
+	IngestsMode       bool
+	LocalControl      bool
 	Ingests           []cameraView
 	SenderBase        string
 	ReceiverBase      string
@@ -71,8 +75,9 @@ type pageData struct {
 // value would put a number on screen that is not the one in effect.
 type cameraView struct {
 	config.Ingest
-	Effective int
-	Codecs    []codecChoice
+	KeyVersion string
+	Effective  int
+	Codecs     []codecChoice
 }
 
 // codecChoice is one toggle plus the caveat that applies to it. Both caveats
@@ -216,8 +221,25 @@ func (s *Server) Serve(ctx context.Context) error {
 	return listen.Serve(ctx, s.log, s.http, fmt.Sprintf("127.0.0.1:%d", s.cfg.UIPort), "settings")
 }
 
+// Only the loopback dashboard needs to detect revoked links. Keep keys out of stats.
+func keyVersion(cam config.Ingest) string {
+	sum := sha256.Sum256([]byte(cam.SenderKey + "\x00" + cam.ReceiverKey))
+
+	return hex.EncodeToString(sum[:])
+}
+
 func (s *Server) handleStats(wri http.ResponseWriter, _ *http.Request) {
-	s.writeJSON(wri, s.counters.Report(s.cfg.IngestIDs()))
+	type cameraStats struct {
+		stats.Snapshot
+		KeyVersion string `json:"keyVersion"`
+	}
+	cameras := s.cfg.List()
+	report := make(map[string]cameraStats, len(cameras))
+	for _, cam := range cameras {
+		report[cam.ID] = cameraStats{Snapshot: s.counters.Of(cam.ID), KeyVersion: keyVersion(cam)}
+	}
+	wri.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(wri, report)
 }
 
 // handleReachability runs a STUN lookup on demand rather than at startup, so a
@@ -320,16 +342,22 @@ func (s *Server) handlePage(wri http.ResponseWriter, _ *http.Request) {
 
 	for idx, cam := range cams {
 		views[idx] = cameraView{
-			Ingest:    cam,
-			Effective: s.cfg.EffectiveDelay(cam.ID),
-			Codecs:    codecChoices(cam.Codecs),
+			Ingest:     cam,
+			KeyVersion: keyVersion(cam),
+			Effective:  s.cfg.EffectiveDelay(cam.ID),
+			Codecs:     codecChoices(cam.Codecs),
 		}
 	}
 
 	senderBase, receiverBase := s.cfg.SignalLinks(host)
+	if s.cfg.IngestsMode {
+		senderBase = strings.TrimSuffix(receiverBase, "/player/") + "/whip/"
+	}
 	data := pageData{
-		Ingests: views,
-		Floor:   s.cfg.Floor(),
+		Ingests:      views,
+		IngestsMode:  s.cfg.IngestsMode,
+		LocalControl: s.cfg.ControlBind == "127.0.0.1",
+		Floor:        s.cfg.Floor(),
 		// Moblin chooses the protocol from the scheme and rewrites whip to http
 		// itself, so it rejects a link that already says http. The line under the
 		// field tells anyone using another WHIP client to put http back.
@@ -347,6 +375,7 @@ func (s *Server) handlePage(wri http.ResponseWriter, _ *http.Request) {
 
 	wri.Header().Set("content-type", "text/html; charset=utf-8")
 
+	wri.Header().Set("Cache-Control", "no-store")
 	if err := s.tpl.Execute(wri, data); err != nil {
 		s.log.Errorf("render: %v", err)
 	}

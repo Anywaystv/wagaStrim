@@ -99,3 +99,18 @@ func (s *Server) respond(wri http.ResponseWriter, status int, value any) {
 		s.log.Warnf("control response: %v", err)
 	}
 }
+
+func (s *Server) handleRemove(wri http.ResponseWriter, req *http.Request) {
+	id := req.PathValue("id")
+	if err := s.cfg.RemoveIngest(id); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, config.ErrUnknownIngest) {
+			status = http.StatusNotFound
+		}
+		http.Error(wri, "could not remove stream", status)
+
+		return
+	}
+	s.revoke(id)
+	wri.WriteHeader(http.StatusNoContent)
+}

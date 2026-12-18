@@ -142,3 +142,12 @@ func TestANegotiatedMimeTypeRendersAsALabel(t *testing.T) {
 
 	assert.Empty(t, CodecLabelOf("video/VP8"), "a codec the relay never registered has no label")
 }
+
+func TestFirstLaunchUsesControlPort(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.Equal(t, DefaultControlPort, cfg.ControlPort)
+}

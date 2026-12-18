@@ -111,6 +111,17 @@ document.addEventListener("change", (ev) => {
   }
 });
 
+function invalidateLinks(card) {
+  for (const box of card.querySelectorAll(".secret[data-secret]")) {
+    delete box.dataset.secret;
+    box.textContent = "Refresh to load current links";
+  }
+  for (const button of card.querySelectorAll("[data-copy], [data-reveal]")) {
+    button.disabled = true;
+  }
+  card.dataset.stale = "true";
+}
+
 // Poll rather than stream: one small request a second costs less than holding a
 // socket open for a page that is usually not being looked at.
 let pollSequence = 0, lastReport = 0;
@@ -123,8 +134,15 @@ async function poll() {
   if (sequence < lastReport) return;
   lastReport = sequence;
 
-  for (const card of document.querySelectorAll("section[data-id]")) {
+  const cards = document.querySelectorAll("section[data-id]");
+  const refresh = document.getElementById("refresh-streams");
+  let changed = cards.length !== Object.keys(all).length;
+  for (const card of cards) {
     const snap = all[card.dataset.id];
+    if (!snap || snap.keyVersion !== card.dataset.keyVersion) {
+      if (!card.dataset.stale) invalidateLinks(card);
+    }
+    if (card.dataset.stale) changed = true;
     if (!snap) continue;
 
     const badge = card.querySelector("[data-status]");
@@ -157,6 +175,8 @@ async function poll() {
 
     line.textContent = parts.join(", ") + (snap.advice ? ". " + snap.advice : "");
   }
+
+  if (refresh) refresh.hidden = !changed;
 
   // Aggregate, because what limits a multi-camera setup is the total, not any
   // one stream. No invented capacity model: the number is shown, not judged.
@@ -218,6 +238,7 @@ document.getElementById("check").addEventListener("click", async (ev) => {
     if (r.publicHost) {
       const host = r.publicHost.includes(":") ? `[${r.publicHost}]` : r.publicHost;
       for (const box of document.querySelectorAll(".camera-card .secret[data-secret]")) {
+        if (!box.dataset.secret.includes("://")) continue;
         const link = new URL(box.dataset.secret);
         if (link.protocol === "https:" || link.protocol === "whips:") continue;
         link.host = `${host}:${r.signalPort}`;
@@ -266,6 +287,7 @@ const autostartBox = document.getElementById("autostart");
 
 for (const [scope, label] of [["lan", "LAN"], ["remote", "Remote"]]) {
   const checkbox = document.getElementById(`control-${scope}`);
+  if (!checkbox) continue;
   const note = document.getElementById(`control-${scope}-note`);
   checkbox.addEventListener("change", async () => {
     const on = checkbox.checked;

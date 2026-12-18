@@ -92,8 +92,9 @@ type Ingest struct {
 
 // Config is the whole persisted state.
 type Config struct {
-	Version    int    `json:"version"`
-	PublicHost string `json:"publicHost"`
+	IngestsMode bool   `json:"-"`
+	Version     int    `json:"version"`
+	PublicHost  string `json:"publicHost"`
 	// Bind addresses can restrict signaling and control to a LAN or VPN interface.
 	SignalBind    string `json:"signalBind,omitempty"`
 	ControlBind   string `json:"controlBind,omitempty"`
@@ -190,11 +191,12 @@ func Load() (*Config, error) {
 	path := filepath.Join(dir, "wagastrim", "config.json")
 
 	cfg := &Config{
-		Version:    Version,
-		MediaPort:  DefaultMediaPort,
-		SignalPort: DefaultSignalPort,
-		UIPort:     DefaultUIPort,
-		path:       path,
+		Version:     Version,
+		MediaPort:   DefaultMediaPort,
+		SignalPort:  DefaultSignalPort,
+		UIPort:      DefaultUIPort,
+		ControlPort: DefaultControlPort,
+		path:        path,
 	}
 
 	raw, err := os.ReadFile(path) //nolint:gosec // path is derived from os.UserConfigDir.

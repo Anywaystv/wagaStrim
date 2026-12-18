@@ -132,6 +132,11 @@ and show the new sender link. WagaStrim's button is under <strong>Camera setting
 <p>Creating or resetting again makes new keys. After a lost response, list cameras
 before retrying. Use camera IDs, not names.</p>
 
+<h2>Remove one stream</h2>
+<pre><code>curl -X DELETE http://127.0.0.1:7333/control/ingests/CAMERA_ID -H "Authorization: Bearer YOUR_SECRET"</code></pre>
+<p>Returns 204 after saving the change, revoking both keys and disconnecting
+that stream. An unknown ID returns 404. Other streams keep their keys.</p>
+
 <details><summary>Advanced: replace the camera list</summary>
 <p><code>PUT /control/ingests</code> accepts <code>{"ingests":[...]}</code> and replaces
 the <strong>entire list</strong>. An empty list deletes all cameras. Use one list owner;
