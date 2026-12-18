@@ -13,7 +13,7 @@ export function rtpClock(clock, originMS) {
 }
 
 // Compare with the attached player's clocks so small changes cannot accumulate unnoticed.
-export function clocksChanged(previous, next) {
+export function clocksChanged(previous, next, toleranceMS = 100) {
   if (next.some(clock => clock.epoch !== previous.find(track => track.kind === clock.kind).epoch)) return true;
   const shifts = next.map(clock => {
     const before = previous.find(track => track.kind === clock.kind);
@@ -22,7 +22,7 @@ export function clocksChanged(previous, next) {
     const wrapMS = 4294967296 * 1000 / clock.rate;
     return shift - Math.round(shift / wrapMS) * wrapMS;
   });
-  return Math.max(...shifts) - Math.min(...shifts) > 100;
+  return Math.max(...shifts) - Math.min(...shifts) > toleranceMS;
 }
 
 // Opus frames are not necessarily 20 ms. Gaps must stay gaps, not stretched audio.

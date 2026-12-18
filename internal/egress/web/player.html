@@ -197,6 +197,19 @@
     document.body.onclick = play;
   }
 
+  // A single late sender report can shift the A/V estimate for a poll or two.
+  // Confirm small changes. A reset or a half-second jump needs immediate recovery.
+  const clockRecovery = (current, clocks) => {
+    if (!playbackModule.clocksChanged(current.clocks, clocks)) {
+      current.driftPolls = 0;
+      return false;
+    }
+    current.driftPolls = (current.driftPolls || 0) + 1;
+    // After rate limiting, waiting two more polls can take over a minute.
+    return pollDelay > 1000 || current.driftPolls >= 3 ||
+      playbackModule.clocksChanged(current.clocks, clocks, 500);
+  };
+
   const pollSettings = async () => {
     const current = active;
     let retryAfter = 0;
@@ -207,7 +220,7 @@
       if (notice.textContent === settingsWarning) notice.hidden = true;
       const tracks = value => (value.clocks || []).map(track => track.kind + ":" + track.mime).sort().join();
       if (!!next.dynamicDelay !== !!settings.dynamicDelay || (next.dynamicDelay && tracks(next) !== tracks(settings))
-          || (current.player && playbackModule.clocksChanged(current.clocks, next.clocks))) {
+          || (current.player && clockRecovery(current, next.clocks))) {
         standardOnly = false;
         notice.hidden = true;
         disconnect();

@@ -211,12 +211,21 @@ test("a relay clock correction reconnects the custom player once with fresh refe
   // Start from an attached custom player without mocking media decoding in this state test.
   runInNewContext("settings.dynamicDelay = true; active.player = testPlayer; playbackModule = testModule", context);
   settings.dynamicDelay = true;
+  // A transient audio clock shift observed in OBS returned to normal on poll three.
+  for (const shift of [238, 132, -21, 135, 0]) {
+    settings.clocks[1].referenceMs = 1000 + shift;
+    await timers.shift()();
+    assert.equal(closed, 0, "temporary sender timing changes must not interrupt playback");
+  }
   for (let step = 0; step < 4; step++) {
     settings.clocks[1].referenceMs -= 20;
     await timers.shift()();
     assert.equal(closed, 0, "small changes should stay within the sync tolerance");
   }
   settings.clocks[1].referenceMs -= 40;
+  await timers.shift()();
+  await timers.shift()();
+  assert.equal(closed, 0, "wait for confirmation before replacing a live player");
   await timers.shift()();
   assert.equal(closed, 1, "drift must be measured from the player, not the last poll");
   timers.shift()();
@@ -272,6 +281,11 @@ test("a relay clock correction reconnects the custom player once with fresh refe
     await timers.shift()();
     assert.equal(closed, 1, "the shared reset must reconnect only once");
   }
+
+  runInNewContext("pollDelay = 30000", context);
+  settings.clocks[1].referenceMs += 150;
+  await timers.shift()();
+  assert.equal(closed, 2, "slow polling must not leave the player out of sync for a minute");
 });
 
 test("settings polls back off within the shared request budget and keep playback running", async () => {
