@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Anywaystv/wagaStrim/internal/dynamicdelay"
+	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -290,14 +291,24 @@ func Feed(track *webrtc.TrackLocalStaticRTP, buf *Buffer, onError func(error)) {
 		}
 	}()
 
+	write := func(pkt *rtp.Packet) {
+		if err := track.WriteRTP(pkt); err != nil {
+			onError(fmt.Errorf("%w: %w", ErrBuildTrack, err))
+		}
+	}
+	var params h264ParameterSet
+	h264 := strings.EqualFold(buf.mime, webrtc.MimeTypeH264)
 	for {
 		pkt, ok := buf.Pop()
 		if !ok {
+			params.flush(write)
+
 			return
 		}
-
-		if err := track.WriteRTP(pkt); err != nil {
-			onError(fmt.Errorf("%w: %w", ErrBuildTrack, err))
+		if h264 {
+			params.push(pkt, write)
+		} else {
+			write(pkt)
 		}
 	}
 }
