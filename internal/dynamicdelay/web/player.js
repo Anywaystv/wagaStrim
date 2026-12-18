@@ -417,7 +417,11 @@ function receive({ readable, writable, options }) {
     send(opusFragment(++sequence, samples[0].time, samples));
     samples = [];
   };
-  let decoder;
+  let decoder, needsKey;
+  const configureDecoder = () => {
+    decoder.configure(config);
+    needsKey = true;
+  };
   if (kind === "video") {
     let errors = 0;
     const createDecoder = () => {
@@ -439,7 +443,7 @@ function receive({ readable, writable, options }) {
         // A failed decoder cannot be reset. Resume with a fresh keyframe.
         for (const chunk of chunks.splice(0, key)) compressed -= chunk.byteLength;
         decoder = createDecoder();
-        decoder.configure(config);
+        configureDecoder();
       }
       if (decoder.state !== "configured") return;
       if (chunks.length && chunks[0].timestamp < (horizon - 1) * 1e6) {
@@ -447,14 +451,17 @@ function receive({ readable, writable, options }) {
         if (key > 0) {
           for (const chunk of chunks.splice(0, key)) compressed -= chunk.byteLength;
           decoder.reset();
-          decoder.configure(config);
+          configureDecoder();
         }
       }
       // Reserve 200 ms of the existing player buffer for reordered frames.
       while (chunks.length && chunks[0].timestamp <= (horizon - 0.2) * 1e6 && decoder.decodeQueueSize < 4) {
         const chunk = chunks.shift();
         compressed -= chunk.byteLength;
+        // A retransmitted delta can sort ahead of the first queued keyframe.
+        if (needsKey && chunk.type !== "key") continue;
         decoder.decode(chunk);
+        needsKey = false;
         decodedTime = chunk.timestamp;
       }
     };
@@ -466,11 +473,11 @@ function receive({ readable, writable, options }) {
       const raw = new Uint8Array(frame.data);
       if (raw.length > 8 * 1024 * 1024) throw new Error("Encoded frame too large");
       if (kind === "video") {
-        if (!config && frame.type === "key") {
+        if (!config && time >= 0 && frame.type === "key") {
           const codec = videoCodec(raw, clock.mime);
           if (!codec) throw new Error("Video keyframe has no sequence header");
           config = { codec, optimizeForLatency: true };
-          decoder.configure(config);
+          configureDecoder();
         }
         if (config && time >= 0) {
           const chunk = new EncodedVideoChunk({ type: frame.type, timestamp: Math.round(time * 1e6 / rate), data: raw });
