@@ -92,6 +92,11 @@ test("reachability stays visible and refreshes masked and visible links", async 
   await nodes.check.click({ target: nodes.check });
   assert.equal(nodes["reach-status"].textContent, "Check failed.");
   assert.match(nodes.reach.textContent, /offline/);
+  assert.equal(nodes.check.textContent, "Retry");
+  fail = false;
+  await nodes.check.click({ target: nodes.check });
+  assert.equal(nodes.check.textContent, "Check");
+  assert.equal(nodes.check.disabled, false);
 });
 
 test("camera summary is in the header and reachability has a privacy warning", () => {
@@ -323,4 +328,22 @@ test("settings polls back off within the shared request budget and keep playback
   stopping = true;
   hide.forEach(callback => callback());
   assert.equal(timers.length, 0, "closing the pages must stop settings polling");
+});
+
+test("a slow stats response cannot overwrite a newer live report", async () => {
+  const nodes = dashboardNodes();
+  let resolveFirst;
+  const first = new Promise(resolve => { resolveFirst = resolve; });
+  let calls = 0;
+  const context = {
+    document: { addEventListener() {}, getElementById: id => nodes[id], querySelectorAll: () => [] },
+    fetch: async () => ++calls === 1 ? first :
+      { ok: true, json: async () => ({ camera: { live: true, bitrateKbps: 5000 } }) },
+    setInterval() {}, console,
+  };
+  runInNewContext(read("internal/ui/web/app.js"), context);
+  await context.poll();
+  resolveFirst({ ok: true, json: async () => ({}) });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes["media-status"].textContent, "live");
 });
