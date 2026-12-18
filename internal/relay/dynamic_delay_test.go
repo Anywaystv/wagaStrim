@@ -104,8 +104,8 @@ func TestLiveDynamicConfigurationCanRunAlongsidePackets(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for range 100 {
-			buf.Push(packet(1, 0, idr()...))
+		for seq := range uint16(100) {
+			buf.Push(packet(seq, 0, idr()...))
 			buf.Pop()
 		}
 	}()

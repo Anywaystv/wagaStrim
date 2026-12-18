@@ -47,8 +47,10 @@ type Buffer struct {
 	catchUp  bool
 	keyframe func()
 
-	// arrived counts pushes, which is what orders packets that are due together.
-	arrived uint64
+	// One extended sequence number per queued packet, even across a 16-bit wrap.
+	highest int64
+	pending map[int64]struct{}
+	recent  [4096]int64 // Match the NACK history without rejecting unseen late packets.
 
 	// Spread each frame across its interval to avoid packet bursts. Byte-rate
 	// pacing would let large keyframes delay the frames behind them.
@@ -88,6 +90,7 @@ func correctionMargin(target time.Duration) time.Duration {
 // NewBuffer builds a buffer for one track.
 func NewBuffer(target time.Duration, clockRate uint32, mime string, keyframe func()) *Buffer {
 	buf := &Buffer{
+		pending:   make(map[int64]struct{}),
 		target:    target,
 		clockRate: clockRate,
 		mime:      mime,
@@ -150,10 +153,23 @@ func (b *Buffer) Push(pkt *rtp.Packet) {
 		b.baseRTP = pkt.Timestamp
 	}
 
-	// Wake the reader only when its next deadline changes.
-	b.arrived++
+	b.enqueueLocked(pkt, playAt)
+}
 
-	if b.queue.push(buffered{pkt: pkt, playAt: playAt, order: b.arrived}) {
+func (b *Buffer) enqueueLocked(pkt *rtp.Packet, playAt time.Time) {
+	if b.highest == 0 {
+		// Start one cycle ahead so zero always means an empty history slot.
+		b.highest = 1<<16 + int64(pkt.SequenceNumber)
+	}
+	// Extend relative to the newest sequence so the heap has a transitive ordering.
+	delta := int16(pkt.SequenceNumber - uint16(b.highest)) //nolint:gosec // RTP sequence arithmetic wraps at 16 bits.
+	seq := b.highest + int64(delta)
+	if _, queued := b.pending[seq]; queued || b.recent[seq%int64(len(b.recent))] == seq {
+		return
+	}
+	b.highest = max(seq, b.highest)
+	b.pending[seq] = struct{}{}
+	if b.queue.push(buffered{pkt: pkt, playAt: playAt, sequence: seq}) {
 		b.ready.Signal()
 	}
 }
@@ -227,10 +243,12 @@ func (b *Buffer) Pop() (*rtp.Packet, bool) {
 				continue
 			}
 
-			pkt := b.queue.pop().pkt
+			item := b.queue.pop()
+			delete(b.pending, item.sequence)
+			b.recent[item.sequence%int64(len(b.recent))] = item.sequence
 			b.chargePaceLocked(now)
 
-			return pkt, true
+			return item.pkt, true
 		}
 
 		b.waitUntilLocked(wait)
@@ -374,6 +392,9 @@ func (b *Buffer) dropAllLocked() {
 	b.dropped += uint64(len(b.queue)) //nolint:gosec // a queue length is never negative.
 	clear(b.queue)                    // Release packet payloads while retaining queue capacity.
 	b.queue = b.queue[:0]
+	clear(b.pending)
+	clear(b.recent[:])
+	b.highest = 0
 }
 
 // Stats reports packets that missed their slot and packets discarded while
@@ -436,19 +457,16 @@ func (b *Buffer) Close() {
 	b.ready.Broadcast()
 }
 
-// buffered breaks equal playout times by arrival order, preserving packet order
-// within a frame and avoiding unnecessary retransmission requests.
 type buffered struct {
-	pkt    *rtp.Packet
-	playAt time.Time
-	order  uint64
+	pkt      *rtp.Packet
+	playAt   time.Time
+	sequence int64
 }
 
-// before is the heap's ordering: due first, and among packets due together the
-// one that arrived first.
+// Packets of one frame share a deadline. Send fragments in RTP sequence order.
 func (b buffered) before(other buffered) bool {
 	if b.playAt.Equal(other.playAt) {
-		return b.order < other.order
+		return b.sequence < other.sequence
 	}
 
 	return b.playAt.Before(other.playAt)
