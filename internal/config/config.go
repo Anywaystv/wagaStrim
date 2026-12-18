@@ -191,11 +191,12 @@ func Load() (*Config, error) {
 	path := filepath.Join(dir, "wagastrim", "config.json")
 
 	cfg := &Config{
-		Version:    Version,
-		MediaPort:  DefaultMediaPort,
-		SignalPort: DefaultSignalPort,
-		UIPort:     DefaultUIPort,
-		path:       path,
+		Version:     Version,
+		MediaPort:   DefaultMediaPort,
+		SignalPort:  DefaultSignalPort,
+		UIPort:      DefaultUIPort,
+		ControlPort: DefaultControlPort,
+		path:        path,
 	}
 
 	raw, err := os.ReadFile(path) //nolint:gosec // path is derived from os.UserConfigDir.
