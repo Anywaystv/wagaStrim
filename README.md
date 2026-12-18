@@ -134,7 +134,7 @@ put `senderKey` in Bearer Token. Give viewers the player link or receiver key.
 
 The first Ingests launch saves a new control token and binds the API to
 127.0.0.1 if no token exists. Existing API settings are preserved. CLI commands
-connect to loopback using the saved token and control port. For daemon TLS set
+use the saved token, control port and bind address. Wildcard binds use loopback. For daemon TLS set
 `publicHost` to the certificate hostname. Keep the API private.
 
 Automation can use the [control API](docs/API.html). Send the control token
@@ -142,7 +142,8 @@ as a bearer credential to `POST /control/ingests` with `{"label":"West 1"}`
 to generate a new pair of keys. The API list includes private keys. CLI
 `list` shows only IDs and names. Use `wagastrim ingests reset-key ID` to
 replace the sender key or `wagastrim ingests remove ID` to revoke both keys.
-Both disconnect the selected stream.
+Both disconnect the selected stream. Open dashboards disable stale links on
+the next poll. Select **Refresh links** to load replacements.
 
 ## Optional configuration
 

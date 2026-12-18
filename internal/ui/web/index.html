@@ -15,11 +15,11 @@
   </span>
 </header>
 <main>
+  <p id="refresh-streams" hidden><a class="button" href="/">Streams changed · Refresh links</a></p>
   {{if .IngestsMode}}
   <section class="card">
     <h2>Ingests mode</h2>
     <p>Use a separate WHIP link for each OBS publisher. Share only the receiver key with the forwarding server.</p>
-    <p id="refresh-streams" hidden><a class="button" href="/">Stream list changed · Refresh</a></p>
     <p class="muted">Manage streams here or run <code>wagastrim ingests list</code> on this server.</p>
   </section>
   {{end}}
@@ -86,7 +86,7 @@
   {{end}}
 
   {{range .Ingests}}
-  <section class="card camera-card" data-id="{{.ID}}">
+  <section class="card camera-card" data-key-version="{{.KeyVersion}}" data-id="{{.ID}}">
     <div class="camera-heading">
       <h2>
         <label class="sr-only" for="label-{{.ID}}">Camera name</label>

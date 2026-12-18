@@ -111,6 +111,17 @@ document.addEventListener("change", (ev) => {
   }
 });
 
+function invalidateLinks(card) {
+  for (const box of card.querySelectorAll(".secret[data-secret]")) {
+    delete box.dataset.secret;
+    box.textContent = "Refresh to load current links";
+  }
+  for (const button of card.querySelectorAll("[data-copy], [data-reveal]")) {
+    button.disabled = true;
+  }
+  card.dataset.stale = "true";
+}
+
 // Poll rather than stream: one small request a second costs less than holding a
 // socket open for a page that is usually not being looked at.
 async function poll() {
@@ -121,12 +132,13 @@ async function poll() {
 
   const cards = document.querySelectorAll("section[data-id]");
   const refresh = document.getElementById("refresh-streams");
-  if (refresh) {
-    refresh.hidden = cards.length === Object.keys(all).length &&
-      Array.from(cards).every(card => Object.hasOwn(all, card.dataset.id));
-  }
+  let changed = cards.length !== Object.keys(all).length;
   for (const card of cards) {
     const snap = all[card.dataset.id];
+    if (!snap || snap.keyVersion !== card.dataset.keyVersion) {
+      if (!card.dataset.stale) invalidateLinks(card);
+    }
+    if (card.dataset.stale) changed = true;
     if (!snap) continue;
 
     const badge = card.querySelector("[data-status]");
@@ -159,6 +171,8 @@ async function poll() {
 
     line.textContent = parts.join(", ") + (snap.advice ? ". " + snap.advice : "");
   }
+
+  if (refresh) refresh.hidden = !changed;
 
   // Aggregate, because what limits a multi-camera setup is the total, not any
   // one stream. No invented capacity model: the number is shown, not judged.

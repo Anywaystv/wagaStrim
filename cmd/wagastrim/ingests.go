@@ -11,9 +11,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -113,13 +115,17 @@ func manage(cfg *config.Config, args []string) error {
 	if cfg.Token() == "" {
 		return errControl
 	}
+	// Keep the control token off environment-configured HTTP proxies.
+	transport := &http.Transport{}
+	defer transport.CloseIdleConnections()
 	client := http.Client{
+		Transport:     transport,
 		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	// Dial loopback even when the certificate is issued to the public hostname.
+	// The certificate may be issued to the public hostname.
 	if cfg.TLSCert != "" {
-		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, ServerName: cfg.Host()}}
+		transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: cfg.Host()}
 	}
 	res, err := client.Do(req)
 	if err != nil {
@@ -146,8 +152,16 @@ func controlRequest(ctx context.Context, cfg *config.Config, args []string) (*ht
 	if cfg.TLSCert != "" {
 		scheme = "https"
 	}
-	endpoint := fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, cfg.ControlPort, path)
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, strings.NewReader(body))
+	host := cfg.ControlBind
+	switch host {
+	case "", "0.0.0.0":
+		host = "127.0.0.1"
+	case "::":
+		host = "::1"
+	}
+	endpoint := url.URL{Scheme: scheme, Host: net.JoinHostPort(host, strconv.Itoa(cfg.ControlPort))}
+
+	req, err := http.NewRequestWithContext(ctx, method, endpoint.String()+path, strings.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

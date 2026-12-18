@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const statsCommand = "stats"
+
 func TestControlCommands(t *testing.T) {
 	const removeAction = "remove"
 	cfg := &config.Config{ControlPort: 7333, ControlToken: "test-admin"}
@@ -21,7 +23,7 @@ func TestControlCommands(t *testing.T) {
 		method, path string
 	}{
 		{[]string{"list"}, "GET", "ingests"},
-		{[]string{"stats"}, "GET", "stats"},
+		{[]string{statsCommand}, "GET", statsCommand},
 		{[]string{"add", `Cam "A"`}, "POST", "ingests"},
 		{[]string{"reset-key", "abc"}, "POST", "ingests/abc/reset-key"},
 		{[]string{removeAction, "abc"}, "DELETE", "ingests/abc"},
@@ -50,4 +52,22 @@ func TestListRedactsKeys(t *testing.T) {
 	src := strings.NewReader(`{"ingests":[{"id":"a","label":"A","senderKey":"secret","links":{"whep":"private"}}]}`)
 	require.NoError(t, listStreams(src, &output))
 	require.JSONEq(t, `{"ingests":[{"id":"a","label":"A"}]}`, output.String())
+}
+
+func TestControlBind(t *testing.T) {
+	for _, tc := range []struct{ bind, host string }{
+		{"", "127.0.0.1:7333"},
+		{"0.0.0.0", "127.0.0.1:7333"},
+		{"::", "[::1]:7333"},
+		{"127.0.0.2", "127.0.0.2:7333"},
+		{"::1", "[::1]:7333"},
+		{"192.168.1.20", "192.168.1.20:7333"},
+	} {
+		t.Run(tc.bind, func(t *testing.T) {
+			cfg := &config.Config{ControlPort: 7333, ControlBind: tc.bind}
+			req, err := controlRequest(t.Context(), cfg, []string{statsCommand})
+			require.NoError(t, err)
+			require.Equal(t, tc.host, req.URL.Host)
+		})
+	}
 }
