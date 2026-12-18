@@ -43,7 +43,8 @@ func TestReorderedH264Decodes(t *testing.T) {
 		require.NoError(t, decodeErr)
 		stream.Write(data)
 	}
-	decode := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-xerror", "-f", "h264", "-i", "pipe:0", "-f", "null", "-")
+	decode := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-xerror", "-f", "h264", "-i", "pipe:0",
+		"-f", "null", "-")
 	decode.Stdin = &stream
 	out, err := decode.CombinedOutput()
 	require.NoError(t, err, string(out))
