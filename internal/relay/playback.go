@@ -15,18 +15,33 @@ import (
 func (b *Buffer) SenderReport(timestamp uint32, ntp uint64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	delta := ntp - b.senderNTP
-	if ntp == 0 || (b.senderNTP != 0 && (delta == 0 || delta > math.MaxInt64)) {
+	sinceLast := ntp - b.reportNTP
+	if ntp == 0 || (b.reportNTP != 0 && (sinceLast == 0 || sinceLast > math.MaxInt64)) {
 		return
 	}
-	// A reset can fall between reports while still advancing the report's counter.
-	ticks := rtpDelta(timestamp, b.senderRTP)
-	elapsed := time.Duration(delta>>32)*time.Second + time.Duration(delta&math.MaxUint32)*time.Second/(1<<32)
-	drift := elapsed - time.Duration(ticks)*time.Second/time.Duration(b.clockRate)
-	if b.senderNTP != 0 && (ticks < 0 || drift.Abs() > correctionMargin(b.target)) {
-		b.clockReset = true
+	pending := b.reportNTP != b.senderNTP
+	b.reportNTP = ntp
+	if b.senderNTP == 0 || b.acceptSenderClockLocked(timestamp, ntp, pending) {
+		b.senderRTP, b.senderNTP = timestamp, ntp
 	}
-	b.senderRTP, b.senderNTP = timestamp, ntp
+}
+
+func (b *Buffer) acceptSenderClockLocked(timestamp uint32, ntp uint64, pending bool) bool {
+	delta := ntp - b.senderNTP
+	elapsed := time.Duration(delta>>32)*time.Second + time.Duration(delta&math.MaxUint32)*time.Second/(1<<32)
+	ticks := rtpDelta(timestamp, b.senderRTP)
+	drift := elapsed - time.Duration(ticks)*time.Second/time.Duration(b.clockRate)
+
+	// A reset can fall between reports while still advancing the counter.
+	if ticks < 0 || drift.Abs() > correctionMargin(b.target) {
+		b.clockReset = true
+
+		return true
+	}
+
+	// An encoder stall can make one report lag behind the media timeline.
+	// Wait one report before moving buffered media if the delay covers it.
+	return pending || drift <= 100*time.Millisecond || drift > b.target
 }
 
 func (b *Buffer) senderTimeMS(timestamp uint32) float64 {
