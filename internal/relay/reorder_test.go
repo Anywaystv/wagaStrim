@@ -63,3 +63,18 @@ func TestReorderedParameterSets(t *testing.T) {
 	}
 	require.Equal(t, []byte{0x67, 1, 2, 3}, payload)
 }
+
+func TestLatePacketFromSlowerPath(t *testing.T) {
+	buf := NewBuffer(0, testClock, "video/H264", nil)
+	buf.Push(packet(2, 3000, interFrame()...))
+	_, ok := buf.Pop()
+	require.True(t, ok)
+	buf.Push(packet(1, 0, idr()...))
+	buf.Push(packet(2, 3000, interFrame()...))
+	buf.Close()
+	pkt, ok := buf.Pop()
+	require.True(t, ok)
+	require.EqualValues(t, 1, pkt.SequenceNumber)
+	_, ok = buf.Pop()
+	require.False(t, ok)
+}

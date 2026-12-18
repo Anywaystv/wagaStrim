@@ -48,10 +48,9 @@ type Buffer struct {
 	keyframe func()
 
 	// One extended sequence number per queued packet, even across a 16-bit wrap.
-	highest  int64
-	pending  map[int64]struct{}
-	sent     bool
-	lastSent int64
+	highest int64
+	pending map[int64]struct{}
+	recent  [4096]int64 // Match the NACK history without rejecting unseen late packets.
 
 	// Spread each frame across its interval to avoid packet bursts. Byte-rate
 	// pacing would let large keyframes delay the frames behind them.
@@ -158,13 +157,14 @@ func (b *Buffer) Push(pkt *rtp.Packet) {
 }
 
 func (b *Buffer) enqueueLocked(pkt *rtp.Packet, playAt time.Time) {
-	if !b.sent && len(b.pending) == 0 {
-		b.highest = int64(pkt.SequenceNumber)
+	if b.highest == 0 {
+		// Start one cycle ahead so zero always means an empty history slot.
+		b.highest = 1<<16 + int64(pkt.SequenceNumber)
 	}
 	// Extend relative to the newest sequence so the heap has a transitive ordering.
 	delta := int16(pkt.SequenceNumber - uint16(b.highest)) //nolint:gosec // RTP sequence arithmetic wraps at 16 bits.
 	seq := b.highest + int64(delta)
-	if _, queued := b.pending[seq]; queued || (b.sent && seq <= b.lastSent) {
+	if _, queued := b.pending[seq]; queued || b.recent[seq%int64(len(b.recent))] == seq {
 		return
 	}
 	b.highest = max(seq, b.highest)
@@ -245,7 +245,7 @@ func (b *Buffer) Pop() (*rtp.Packet, bool) {
 
 			item := b.queue.pop()
 			delete(b.pending, item.sequence)
-			b.sent, b.lastSent = true, item.sequence
+			b.recent[item.sequence%int64(len(b.recent))] = item.sequence
 			b.chargePaceLocked(now)
 
 			return item.pkt, true
@@ -393,7 +393,7 @@ func (b *Buffer) dropAllLocked() {
 	clear(b.queue)                    // Release packet payloads while retaining queue capacity.
 	b.queue = b.queue[:0]
 	clear(b.pending)
-	b.sent = false
+	clear(b.recent[:])
 	b.highest = 0
 }
 
