@@ -5,11 +5,12 @@ package forward
 
 import (
 	"context"
+	"crypto/rand"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -19,28 +20,6 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// Keep the Twitch key out of process arguments and FFmpeg diagnostics.
-func writePreset(key string) (string, error) {
-	if !regexp.MustCompile(`^[a-zA-Z0-9_-]{1,256}$`).MatchString(key) {
-		return "", errOutput
-	}
-	file, err := os.CreateTemp("", "waga-output-*")
-	if err != nil {
-		return "", err
-	}
-	_, err = file.WriteString("rtmp_playpath=" + key + "\n")
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		_ = os.Remove(file.Name())
-
-		return "", err
-	}
-
-	return file.Name(), nil
-}
-
 func local(port int) *net.UDPAddr {
 	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}
 }
@@ -49,16 +28,16 @@ func listenLocal(port int) (*net.UDPConn, error) {
 	return net.ListenUDP("udp4", local(port))
 }
 
-func (opts options) command(ctx context.Context) *exec.Cmd {
+func (opts options) command(ctx context.Context, localURL string) *exec.Cmd {
 	const sdp = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=wagaStrim\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n" +
 		"m=video %d RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=fmtp:96 packetization-mode=1\r\n" +
 		"m=audio %d RTP/AVP 111\r\na=rtpmap:111 opus/48000/2\r\n"
-	// #nosec G204 -- fixed executable and flags, validated RTMP URL, no shell.
+	// #nosec G204 -- fixed executable and flags, loopback RTMP URL, no shell.
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-loglevel", "error", "-progress", "pipe:1",
 		"-protocol_whitelist", "pipe,udp,rtp", "-localaddr", "127.0.0.1",
 		"-analyzeduration", "1000000", "-f", "sdp", "-i", "pipe:0",
 		"-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
-		"-f", "flv", "-fpre", opts.preset, "-rw_timeout", "10000000", "-tls_verify", "1", opts.output+"/")
+		"-f", "flv", "-rw_timeout", "10000000", localURL)
 	cmd.Stdin = strings.NewReader(fmt.Sprintf(sdp, opts.port, opts.port+2))
 	cmd.Env = []string{}
 	for _, entry := range os.Environ() {
@@ -83,20 +62,28 @@ func (opts options) outputMedia(parent context.Context, video, audio *webrtc.Tra
 	// A live peer can keep sending unusable packets while the muxer waits for a keyframe.
 	watchdog := time.AfterFunc(30*time.Second, cancel)
 	defer watchdog.Stop()
-	cmd := opts.command(ctx)
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = listener.Close() }()
+	token := rand.Text()
+	cmd := opts.command(ctx, "rtmp://"+listener.Addr().String()+"/local/"+token)
 	cmd.Stdout = progress{watchdog}
-	if err := cmd.Start(); err != nil {
+	var logs diagnostics
+	cmd.Stderr = &logs
+	if err = cmd.Start(); err != nil {
 		return err
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	gate := &startup{ready: time.Now().Add(250 * time.Millisecond)}
-	failed := make(chan error, 2)
+	failed := make(chan error, 3)
+	go func() { failed <- opts.publishOutput(ctx, listener, token) }()
 	go func() { failed <- gate.sendRTP(ctx, video, opts.port, 96) }()
 	go func() { failed <- gate.sendRTP(ctx, audio, opts.port+2, 111) }()
 	timer := time.AfterFunc(500*time.Millisecond, request)
 	defer timer.Stop()
-	var err error
 	select {
 	case <-ctx.Done():
 		err = ctx.Err()
@@ -106,10 +93,13 @@ func (opts options) outputMedia(parent context.Context, video, audio *webrtc.Tra
 			return errTimeout
 		}
 
-		return fmt.Errorf("FFmpeg stopped: %w", err)
+		return logs.failure(err)
 	}
 	cancel()
 	<-done
+	if errors.Is(err, errLocal) {
+		return logs.failure(err)
+	}
 
 	return err
 }
@@ -175,4 +165,34 @@ func (p progress) Write(data []byte) (int, error) {
 	p.timer.Reset(30 * time.Second)
 
 	return len(data), nil
+}
+
+// Keep a bounded tail. Report only known diagnostics since FFmpeg can echo URLs and input data.
+type diagnostics []byte
+
+func (d *diagnostics) Write(p []byte) (int, error) {
+	const limit = 4096
+	n := len(p)
+	if n >= limit {
+		*d = append((*d)[:0], p[n-limit:]...)
+	} else {
+		*d = append((*d)[max(0, len(*d)+n-limit):], p...)
+	}
+
+	return n, nil
+}
+
+func (d diagnostics) failure(err error) error {
+	log := strings.ToLower(string(d))
+	for _, cause := range []string{
+		"address already in use", "permission denied", "connection refused", "broken pipe",
+		"unknown encoder", "unknown decoder", "could not find codec parameters",
+		"invalid data found", "error opening input", "error opening output", "conversion failed",
+	} {
+		if strings.Contains(log, cause) {
+			return fmt.Errorf("FFmpeg stopped (%s): %w", cause, err)
+		}
+	}
+
+	return fmt.Errorf("FFmpeg stopped: %w", err)
 }
