@@ -12,14 +12,19 @@ import (
 )
 
 func TestRecoveryRemovalIsScopedAcrossPathsAndAddressReuse(t *testing.T) {
-	const oldIdentity = "ice:old:phone"
+	const (
+		oldIdentity = "ice:old:phone"
+		newIdentity = "ice:old-other:phone"
+	)
 	wifi, sender := recoverySocketPair(t)
 	cellular, other := recoverySocketPair(t)
 	cellular.recoveryState = wifi.recoveryState
 	wifi.conns = []*recoveryConn{wifi, cellular}
+	// Let ICE read the raw sockets. Reading through recoveryConn would race
+	// this test for the queued datagrams whose removal we are checking.
 	underlying := ice.NewMultiUDPMuxDefault(
-		ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: wifi}),
-		ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: cellular}),
+		ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: wifi.UDPConn}),
+		ice.NewUDPMuxDefault(ice.UDPMuxParams{UDPConn: cellular.UDPConn}),
 	)
 	mux := newRecoveryMux(underlying, wifi.recoveryState)
 	t.Cleanup(func() { require.NoError(t, mux.Close()) })
@@ -36,7 +41,7 @@ func TestRecoveryRemovalIsScopedAcrossPathsAndAddressReuse(t *testing.T) {
 	bindRecoveryPath(t, cellular, other.LocalAddr(), "old:pending", false)
 	wifi.mu.Lock()
 	wifi.deliveries = map[string]*deliveryBatch{}
-	for _, identity := range []string{oldIdentity, "ice:old-other:phone"} {
+	for _, identity := range []string{oldIdentity, newIdentity} {
 		id := recoveryPacketID{remote: identity, ssrc: 1, sequenceNumber: 1}
 		wifi.storePacketLocked(id, []byte{1})
 		wifi.streams[recoveryStreamID{remote: identity, ssrc: 1}] = &recoveryStream{}
@@ -44,13 +49,13 @@ func TestRecoveryRemovalIsScopedAcrossPathsAndAddressReuse(t *testing.T) {
 		wifi.ready = append(wifi.ready, recoveredDatagram{identity: identity})
 	}
 	wifi.deliveries["old"] = &deliveryBatch{identity: oldIdentity}
-	wifi.deliveries["new"] = &deliveryBatch{identity: "ice:old-other:phone"}
+	wifi.deliveries["new"] = &deliveryBatch{identity: newIdentity}
 	wifi.mu.Unlock()
 
 	mux.RemoveConnByUfrag("old")
 	mux.RemoveConnByUfrag("old")
 	assert.Empty(t, cellular.authenticatedIdentity(other.LocalAddr()))
-	assert.Equal(t, "ice:old-other:phone", wifi.authenticatedIdentity(sender.LocalAddr()))
+	assert.Equal(t, newIdentity, wifi.authenticatedIdentity(sender.LocalAddr()))
 	wifi.mu.Lock()
 	assert.Empty(t, cellular.pendingBindings)
 	assert.Len(t, wifi.packets, 1)
@@ -58,7 +63,7 @@ func TestRecoveryRemovalIsScopedAcrossPathsAndAddressReuse(t *testing.T) {
 	assert.Len(t, wifi.streams, 1)
 	assert.Len(t, wifi.groups, 1)
 	assert.Len(t, wifi.groupOrder, 1)
-	assert.Len(t, wifi.ready, 1)
+	assert.Equal(t, []recoveredDatagram{{identity: newIdentity}}, wifi.ready)
 	assert.Len(t, wifi.deliveries, 1)
 	assert.True(t, wifi.active["old-other"])
 	wifi.mu.Unlock()
