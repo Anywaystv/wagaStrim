@@ -212,3 +212,27 @@ func TestResetKeyRejectsCrossSiteRequests(t *testing.T) {
 	}
 	assert.False(t, revoked)
 }
+
+func TestIngestsDashboard(t *testing.T) {
+	cfg := &config.Config{
+		IngestsMode: true, UIPort: testPort, PublicURL: "https://east.example",
+		ControlBind: "127.0.0.1", ControlToken: "admin-secret", Ingests: []config.Ingest{
+			{ID: "one", Label: "West", SenderKey: "send-one", ReceiverKey: "receive-one"},
+			{ID: "two", Label: "East", SenderKey: "send-two", ReceiverKey: "receive-two"},
+		},
+	}
+	log := logging.NewDefaultLoggerFactory().NewLogger("test")
+	srv, err := New(cfg, log, stats.New(relay.New()), func(string) {}, func(string, int) {})
+	require.NoError(t, err)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:7330/", nil)
+	res := httptest.NewRecorder()
+	srv.http.Handler.ServeHTTP(res, req)
+	page := res.Body.String()
+	require.Contains(t, page, "Ingests mode")
+	require.NotContains(t, page, cfg.Token())
+	require.NotContains(t, page, `id="control-remote"`)
+	for _, camera := range cfg.Ingests {
+		require.Contains(t, page, `data-secret="https://east.example/whip/`+camera.SenderKey+`"`)
+		require.Contains(t, page, `data-secret="`+camera.ReceiverKey+`"`)
+	}
+}

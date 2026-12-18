@@ -119,7 +119,13 @@ async function poll() {
 
   const all = await res.json();
 
-  for (const card of document.querySelectorAll("section[data-id]")) {
+  const cards = document.querySelectorAll("section[data-id]");
+  const refresh = document.getElementById("refresh-streams");
+  if (refresh) {
+    refresh.hidden = cards.length === Object.keys(all).length &&
+      Array.from(cards).every(card => Object.hasOwn(all, card.dataset.id));
+  }
+  for (const card of cards) {
     const snap = all[card.dataset.id];
     if (!snap) continue;
 
@@ -212,6 +218,7 @@ document.getElementById("check").addEventListener("click", async (ev) => {
     if (r.publicHost) {
       const host = r.publicHost.includes(":") ? `[${r.publicHost}]` : r.publicHost;
       for (const box of document.querySelectorAll(".camera-card .secret[data-secret]")) {
+        if (!box.dataset.secret.includes("://")) continue;
         const link = new URL(box.dataset.secret);
         if (link.protocol === "https:" || link.protocol === "whips:") continue;
         link.host = `${host}:${r.signalPort}`;
@@ -257,6 +264,7 @@ const autostartBox = document.getElementById("autostart");
 
 for (const [scope, label] of [["lan", "LAN"], ["remote", "Remote"]]) {
   const checkbox = document.getElementById(`control-${scope}`);
+  if (!checkbox) continue;
   const note = document.getElementById(`control-${scope}-note`);
   checkbox.addEventListener("change", async () => {
     const on = checkbox.checked;

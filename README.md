@@ -100,6 +100,50 @@ See the [dynamic-delay guide](internal/dynamicdelay/README.md) for recovery
 details and test limits. Phone/OBS synchronization with smooth catch-up still
 needs verification; test your setup before broadcasting.
 
+## Ingests mode
+
+Run one headless server for multiple OBS publishers. Each stream has its own
+WHIP input, WHEP receiver key and live stats. The normal desktop launch stays
+available. Both modes use the same config, so run one at a time.
+
+```sh
+wagastrim ingests serve
+```
+
+Open the dashboard on the server at `http://127.0.0.1:7330`. In another
+terminal under the same account, run the following commands. Treat the output
+of `add` and `reset-key` as private.
+
+```sh
+wagastrim ingests add "West 1"
+wagastrim ingests add "West 2"
+wagastrim ingests list
+wagastrim ingests stats
+```
+
+For internet use, configure [HTTPS](#https) and allow UDP 7332 for media.
+Behind a TLS reverse proxy, use
+`wagastrim ingests serve -public-url https://east.example.com` to save the
+public origin for generated links. Proxy signaling to TCP 7331, keep request
+paths out of logs and set `icePublicIPs` if behind NAT. The flag only sets
+the advertised URL. It does not configure TLS or firewall rules.
+
+In OBS choose WHIP, paste the returned `links.whip` into Server and leave
+Bearer Token empty. Alternatively use `https://east.example.com/whip` and
+put `senderKey` in Bearer Token. Give viewers the player link or receiver key.
+
+The first Ingests launch saves a new control token and binds the API to
+127.0.0.1 if no token exists. Existing API settings are preserved. CLI commands
+connect to loopback using the saved token and control port. For daemon TLS set
+`publicHost` to the certificate hostname. Keep the API private.
+
+Automation can use the [control API](docs/API.html). Send the control token
+as a bearer credential to `POST /control/ingests` with `{"label":"West 1"}`
+to generate a new pair of keys. The API list includes private keys. CLI
+`list` shows only IDs and names. Use `wagastrim ingests reset-key ID` to
+replace the sender key or `wagastrim ingests remove ID` to revoke both keys.
+Both disconnect the selected stream.
+
 ## Optional configuration
 
 WagaStrim creates `config.json` on first start and logs its location. Stop the

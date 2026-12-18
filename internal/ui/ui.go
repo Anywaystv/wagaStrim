@@ -51,6 +51,8 @@ type Server struct {
 
 // pageData is what the template sees.
 type pageData struct {
+	IngestsMode       bool
+	LocalControl      bool
 	Ingests           []cameraView
 	SenderBase        string
 	ReceiverBase      string
@@ -327,9 +329,14 @@ func (s *Server) handlePage(wri http.ResponseWriter, _ *http.Request) {
 	}
 
 	senderBase, receiverBase := s.cfg.SignalLinks(host)
+	if s.cfg.IngestsMode {
+		senderBase = strings.TrimSuffix(receiverBase, "/player/") + "/whip/"
+	}
 	data := pageData{
-		Ingests: views,
-		Floor:   s.cfg.Floor(),
+		Ingests:      views,
+		IngestsMode:  s.cfg.IngestsMode,
+		LocalControl: s.cfg.ControlBind == "127.0.0.1",
+		Floor:        s.cfg.Floor(),
 		// Moblin chooses the protocol from the scheme and rewrites whip to http
 		// itself, so it rejects a link that already says http. The line under the
 		// field tells anyone using another WHIP client to put http back.

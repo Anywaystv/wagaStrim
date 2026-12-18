@@ -126,3 +126,30 @@ func TestResetKeyRequiresAuthenticationAndRevokesSessions(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, res.Code)
 	assert.Equal(t, []string{before.ID}, *revoked)
 }
+
+func TestRemoveOnlySelectedStream(t *testing.T) {
+	srv, cfg, revoked := testServer(t)
+	first, err := cfg.AddIngest("first")
+	require.NoError(t, err)
+	second, err := cfg.AddIngest("second")
+	require.NoError(t, err)
+	remove := func(credential string) int {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/control/ingests/"+first.ID, nil)
+		req.RemoteAddr = loopbackPeer
+		req.Header.Set("Authorization", "Bearer "+credential)
+		res := httptest.NewRecorder()
+		srv.http.Handler.ServeHTTP(res, req)
+
+		return res.Code
+	}
+	require.Equal(t, http.StatusNotFound, remove(first.SenderKey))
+	require.Len(t, cfg.List(), 2)
+	require.Equal(t, http.StatusNoContent, remove(token))
+	require.Equal(t, http.StatusNotFound, remove(token))
+	require.Equal(t, []string{first.ID}, *revoked)
+	require.Equal(t, []string{second.ID}, cfg.IngestIDs())
+	for _, key := range []string{first.SenderKey, first.ReceiverKey} {
+		_, role := cfg.Resolve(key)
+		assert.Equal(t, config.RoleNone, role)
+	}
+}

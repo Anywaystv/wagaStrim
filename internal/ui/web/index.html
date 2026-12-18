@@ -15,10 +15,19 @@
   </span>
 </header>
 <main>
+  {{if .IngestsMode}}
+  <section class="card">
+    <h2>Ingests mode</h2>
+    <p>Use a separate WHIP link for each OBS publisher. Share only the receiver key with the forwarding server.</p>
+    <p id="refresh-streams" hidden><a class="button" href="/">Stream list changed · Refresh</a></p>
+    <p class="muted">Manage streams here or run <code>wagastrim ingests list</code> on this server.</p>
+  </section>
+  {{end}}
   {{if not .SecureSignal}}
   <p class="card" role="status">HTTP is enabled. Stream keys are sent without encryption.
     Use HTTPS for internet connections, or connect through an encrypted VPN.</p>
   {{end}}
+  {{if .IngestsMode}}<details class="card"><summary>Network and API access</summary>{{end}}
   <section class="card">
     <div class="row between">
       <div class="row">
@@ -43,6 +52,9 @@
     </div>
     {{end}}
     <p class="muted" id="token-note" role="status" aria-live="polite">{{if and .ControlConfigured (not .ControlAvailable)}}Token saved. Restart WagaStrim to enable the control API.{{end}}</p>
+    {{if .LocalControl}}
+    <p class="muted">The control API listens on loopback only. Use an SSH tunnel for remote management.</p>
+    {{else}}
     <label class="row">
       <input type="checkbox" id="control-lan" {{if .LANControl}}checked{{end}} {{if not .ControlAvailable}}disabled{{end}}>
       <span>Local access - Wi-Fi and VPN computers</span>
@@ -54,9 +66,11 @@
     </label>
     <p class="muted">Enabled by default with a control token. Use HTTPS or a VPN and restrict the control port by firewall.</p>
     <p class="muted" id="control-remote-note" role="status" aria-live="polite"></p>
+    {{end}}
   </section>
 
-  <section class="card">
+  {{if .IngestsMode}}</details>{{end}}
+  <section class="card" {{if .IngestsMode}}hidden{{end}}>
     <div class="row between">
       <h2>Start at login</h2>
       <label class="row">
@@ -68,7 +82,7 @@
   </section>
 
   {{if not .Ingests}}
-    <div class="card empty">No cameras yet. Add one to get a link pair.</div>
+    <div class="card empty">{{if .IngestsMode}}Add a stream to generate an OBS link and receiver key.{{else}}No cameras yet. Add one to get a link pair.{{end}}</div>
   {{end}}
 
   {{range .Ingests}}
@@ -87,20 +101,36 @@
     </div>
 
     <details class="camera-settings">
-      <summary>Camera settings<span class="sr-only"> for {{.Label}}</span></summary>
+      <summary>{{if $.IngestsMode}}Stream settings{{else}}Camera settings{{end}}<span class="sr-only"> for {{.Label}}</span></summary>
     <div class="field">
-      <span class="field-label" id="send-{{.ID}}">Camera input · Moblin</span>
+      <span class="field-label" id="send-{{.ID}}">{{if $.IngestsMode}}OBS input · WHIP{{else}}Camera input · Moblin{{end}}</span>
       <div class="row camera-link camera-input-link">
         <div class="secret masked" role="group" aria-labelledby="send-{{.ID}}"
-             data-destination="Moblin" data-secret="{{$.SenderBase}}{{.SenderKey}}">••••••••••••••••</div>
+             data-destination="{{if $.IngestsMode}}OBS{{else}}Moblin{{end}}" data-secret="{{$.SenderBase}}{{.SenderKey}}">••••••••••••••••</div>
         <button class="button quiet" data-reset-key="{{.ID}}">Reset stream key</button>
         <button class="button" data-reveal aria-label="Show the sender link for {{.Label}}">Show</button>
         <button class="button" data-copy aria-label="Copy the sender link for {{.Label}}">Copy</button>
       </div>
+      {{if $.IngestsMode}}
+      <p class="muted">Select WHIP in OBS and paste the link into Server. Leave Bearer Token empty.</p>
+      {{else}}
       <p class="muted">Paste this link into Moblin. Other WHIP apps use {{if $.SecureSignal}}https{{else}}http{{end}} instead of {{if $.SecureSignal}}whips{{else}}whip{{end}}.</p>
+      {{end}}
       <p class="muted" data-reset-note role="status" aria-live="polite">Disconnects this stream. Update the sender with the new link; the preview link stays unchanged.</p>
     </div>
 
+    {{if $.IngestsMode}}
+    <div class="field">
+      <span class="field-label" id="pull-{{.ID}}">Relay output · WHEP receiver key</span>
+      <div class="row camera-link">
+        <div class="secret masked" role="group" aria-labelledby="pull-{{.ID}}"
+             data-destination="EU relay" data-secret="{{.ReceiverKey}}">••••••••••••••••</div>
+        <button class="button" data-reveal aria-label="Show receiver key for {{.Label}}">Show</button>
+        <button class="button" data-copy aria-label="Copy receiver key for {{.Label}}">Copy</button>
+      </div>
+      <p class="muted">Use this key as <code>WAGA_RECEIVER_KEY</code> on the forwarding server.</p>
+    </div>
+    {{end}}
     <div class="field">
       <span class="field-label" id="recv-{{.ID}}">Preview output · OBS</span>
       <div class="row camera-link">
@@ -166,8 +196,8 @@
     <div class="row between">
       <span class="row">
         <label class="sr-only" for="label">Name for the new camera</label>
-        <input type="text" id="label" placeholder="Camera name" maxlength="48">
-        <button class="button" id="add">Add camera</button>
+        <input type="text" id="label" placeholder="{{if .IngestsMode}}Stream name{{else}}Camera name{{end}}" maxlength="48">
+        <button class="button" id="add">{{if .IngestsMode}}Add stream{{else}}Add camera{{end}}</button>
       </span>
     </div>
   </section>

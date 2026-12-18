@@ -29,6 +29,7 @@ import (
 func main() {
 	headless := flag.Bool("headless", runtime.GOOS == "linux",
 		"run without a tray icon; the settings page is still served on loopback")
+	flag.Usage = usage
 	flag.Parse()
 
 	// pion's factory defaults to silence unless PION_LOG_* is set. In headless
@@ -37,18 +38,13 @@ func main() {
 	factory.DefaultLogLevel = logging.LogLevelInfo
 	log := factory.NewLogger("wagastrim")
 
-	if err := run(*headless, log); err != nil {
+	if err := start(flag.Args(), *headless, log); err != nil {
 		log.Errorf("%v", err)
 		os.Exit(1)
 	}
 }
 
-func run(headless bool, log logging.LeveledLogger) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-
+func run(cfg *config.Config, headless bool, log logging.LeveledLogger) error {
 	log.Infof("config %s", cfg.Path())
 	if transportErr := cfg.ValidateTransport(); transportErr != nil {
 		return transportErr
