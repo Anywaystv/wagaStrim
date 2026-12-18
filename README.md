@@ -172,9 +172,9 @@ of ten. Only local tests may use HTTP or RTMP on a loopback IP. The worker
 retries every five seconds when disconnected. Stop it with Ctrl+C.
 
 The EU host needs no control token. Run workers under a dedicated account
-on a trusted host. FFmpeg reads a private temporary preset containing the
-Twitch key, removed on normal exit. Use a private runtime directory for
-`TMPDIR` and clean up stale presets after a crash. Test with your intended
+on a trusted host. FFmpeg publishes to a temporary loopback RTMP listener.
+The worker sends the stream key directly in the remote RTMP publish command.
+It never puts the key in FFmpeg arguments or a preset file. Test with your intended
 service before broadcasting. The dashboard reports incoming streams, so
 verify delivery separately at the destination.
 
