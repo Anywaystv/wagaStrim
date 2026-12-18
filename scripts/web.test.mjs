@@ -179,6 +179,31 @@ test("successful audio playback dismisses only the audio prompt", async () => {
   assert.equal(msg.hidden, false);
 });
 
+test("explain missing H.265 support only on a failed negotiation", async () => {
+  const script = read("internal/egress/web/player.html").match(/<script>([\s\S]*?)<\/script>/)[1];
+  for (const [codec, status, expected] of [
+    ["H264", 400, /H\.265.*H\.264/],
+    ["h265", 400, /original error/],
+    ["H264", 429, /original error/],
+  ]) {
+    const msg = { hidden: true };
+    const settings = { clocks: [{ kind: "video", mime: "video/H265" }] };
+    runInNewContext(script, {
+      location: { pathname: "/player/test" },
+      document: { body: {}, getElementById: () => msg },
+      RTCPeerConnection: class extends Peer {
+        async createOffer() { return { sdp: `a=rtpmap:96 ${codec}/90000\r\n` }; }
+      },
+      fetch: async (_, options) => options.method === "POST"
+        ? { ok: false, status, text: async () => "original error" }
+        : { ok: true, json: async () => settings },
+      addEventListener() {}, setTimeout: () => 1, clearTimeout, AbortSignal,
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(msg.textContent, expected);
+  }
+});
+
 test("a relay clock correction reconnects the custom player once with fresh references", async () => {
   const script = read("internal/egress/web/player.html").match(/<script>([\s\S]*?)<\/script>/)[1];
   let settings = { dynamicDelay: false, clocks: [

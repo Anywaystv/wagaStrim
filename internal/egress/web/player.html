@@ -168,7 +168,11 @@
 
     if (!res.ok) {
       disconnect();
-      say(await res.text());
+      const hevc = settings.clocks?.some(track => track.mime?.toLowerCase() === "video/h265");
+      const missingHEVC = hevc && !/^a=rtpmap:\d+ H265\/90000/im.test(offer.sdp);
+      say(res.status === 400 && missingHEVC
+        ? "This receiver cannot play H.265. Switch the camera to H.264."
+        : await res.text());
       later();
       return;
     }
