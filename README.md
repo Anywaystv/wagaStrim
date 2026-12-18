@@ -144,6 +144,39 @@ to generate a new pair of keys. The API list includes private keys. CLI
 replace the sender key or `wagastrim ingests remove ID` to revoke both keys.
 Both disconnect the selected stream.
 
+### Forward to Twitch from Europe
+
+Use the same binary on the EU host with FFmpeg on PATH. The worker pulls
+H.264 and Opus over WHEP from US East. FFmpeg on the EU host copies the video,
+converts Opus to AAC and publishes over RTMPS. The US server only relays RTP.
+Use OBS WHIP with H.264, Opus and a two-second keyframe interval. Configure
+the encoder for Twitch because the relay preserves the input resolution
+and video bitrate.
+
+In Bash, enter the US stream’s `receiverKey` and your Twitch stream key at
+the prompts. Replace the hosts with the US signaling origin and the RTMPS
+ingest endpoint you choose in Europe. Keep keys out of both URLs.
+
+```bash
+read -rsp 'US receiver key: ' WAGA_RECEIVER_KEY && echo
+read -rsp 'Twitch stream key: ' WAGA_STREAM_KEY && echo
+WAGA_RECEIVER_KEY="$WAGA_RECEIVER_KEY" WAGA_STREAM_KEY="$WAGA_STREAM_KEY" \
+  wagastrim ingests forward -source https://east.example.com \
+  -output rtmps://eu.example.com:443/app -port 18000
+```
+
+Run one worker per destination. Use 18010 for the next stream, then 18020.
+Each worker uses five loopback UDP ports starting at the selected multiple
+of ten. Only local tests may use HTTP or RTMP on a loopback IP. The worker
+retries every five seconds when disconnected. Stop it with Ctrl+C.
+
+The EU host needs no control token. Run workers under a dedicated account
+on a trusted host. FFmpeg reads a private temporary preset containing the
+Twitch key, removed on normal exit. Use a private runtime directory for
+`TMPDIR` and clean up stale presets after a crash. Test with your intended
+service before broadcasting. The dashboard reports incoming streams, so
+verify delivery separately at the destination.
+
 ## Optional configuration
 
 WagaStrim creates `config.json` on first start and logs its location. Stop the
