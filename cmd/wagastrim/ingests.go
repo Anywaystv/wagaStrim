@@ -15,11 +15,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	signalpkg "os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Anywaystv/wagaStrim/internal/config"
+	"github.com/Anywaystv/wagaStrim/internal/forward"
 	"github.com/pion/logging"
 )
 
@@ -28,7 +31,8 @@ wagastrim ingests add "Stream name"  Create a stream and print its private links
 wagastrim ingests list              List IDs and names without keys
 wagastrim ingests stats             Show live stream statistics
 wagastrim ingests reset-key ID      Replace the sender key and print private links
-wagastrim ingests remove ID         Disconnect a stream and revoke both keys`
+wagastrim ingests remove ID         Disconnect a stream and revoke both keys
+wagastrim ingests forward -h        Configure one EU output worker`
 
 var (
 	errRequest = errors.New("ingests request failed")
@@ -58,6 +62,11 @@ func start(args []string, headless bool, log logging.LeveledLogger) error {
 		usage()
 
 		return nil
+	case "forward":
+		ctx, stop := signalpkg.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+
+		return forward.Run(ctx, args[2:], log)
 	default:
 		return ingests(args[1:], log)
 	}

@@ -44,7 +44,7 @@ func isKeyframe(mime string, payload []byte) bool {
 
 	switch {
 	case strings.EqualFold(mime, "video/H264"):
-		return h264Keyframe(payload)
+		return H264Keyframe(payload)
 	case strings.EqualFold(mime, "video/H265"):
 		return h265Keyframe(payload)
 	case strings.EqualFold(mime, "video/AV1"):
@@ -109,7 +109,11 @@ func h265FragmentStartsKeyframe(payload []byte) bool {
 	return h265RecoveryUnit(payload[2] & h265FUType)
 }
 
-func h264Keyframe(payload []byte) bool {
+// H264Keyframe reports whether an RTP payload starts an IDR or carries its parameter sets.
+func H264Keyframe(payload []byte) bool {
+	if len(payload) == 0 {
+		return false
+	}
 	switch nalType := payload[0] & h264TypeMask; nalType {
 	case h264IDR, h264SPS:
 		return true
