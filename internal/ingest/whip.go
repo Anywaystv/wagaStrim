@@ -177,9 +177,10 @@ func registerCodecs(media *webrtc.MediaEngine, codecs []string) error {
 
 	audio := webrtc.RTPCodecParameters{
 		RTPCodecCapability: webrtc.RTPCodecCapability{
-			MimeType:  webrtc.MimeTypeOpus,
-			ClockRate: 48000,
-			Channels:  2,
+			MimeType:     webrtc.MimeTypeOpus,
+			RTCPFeedback: []webrtc.RTCPFeedback{{Type: webrtc.TypeRTCPFBNACK}},
+			ClockRate:    48000,
+			Channels:     2,
 		},
 		PayloadType: 111,
 	}
@@ -244,8 +245,8 @@ func videoCodecs() []codecEntry {
 
 func videoFeedback() []webrtc.RTCPFeedback {
 	return []webrtc.RTCPFeedback{
-		{Type: "nack"},
-		{Type: "nack", Parameter: "pli"},
+		{Type: webrtc.TypeRTCPFBNACK},
+		{Type: webrtc.TypeRTCPFBNACK, Parameter: "pli"},
 		{Type: "ccm", Parameter: "fir"},
 		{Type: webrtc.TypeRTCPFBTransportCC},
 	}

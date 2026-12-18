@@ -297,3 +297,27 @@ func testIngest(label string) config.Ingest {
 		DelayMS:     config.DelayDefaultMS,
 	}
 }
+
+func TestOpusNACKNegotiation(t *testing.T) {
+	for _, offered := range []bool{false, true} {
+		srv, ing := newTestServer(t)
+		media := &webrtc.MediaEngine{}
+		require.NoError(t, media.RegisterDefaultCodecs())
+		if offered {
+			media.RegisterFeedback(webrtc.RTCPFeedback{Type: webrtc.TypeRTCPFBNACK}, webrtc.RTPCodecTypeAudio)
+		}
+		peer, err := webrtc.NewAPI(webrtc.WithMediaEngine(media)).NewPeerConnection(webrtc.Configuration{})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = peer.Close() })
+		_, err = peer.AddTransceiverFromKind(webrtc.RTPCodecTypeAudio)
+		require.NoError(t, err)
+		answer, resource, err := srv.Publish(ing.SenderKey, offerFrom(t, peer))
+		require.NoError(t, err)
+		if offered {
+			assert.Contains(t, answer, "a=rtcp-fb:111 nack")
+		} else {
+			assert.NotContains(t, answer, "a=rtcp-fb:111 nack")
+		}
+		require.NoError(t, srv.Teardown(resource))
+	}
+}
