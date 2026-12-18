@@ -151,6 +151,26 @@ test("camera stats show live relay delay and catch-up without treating a saved l
   assert.equal(line.textContent, "Waiting for a publisher.");
 });
 
+test("standard playback buffers audio and video together", async () => {
+  const script = read("internal/egress/web/player.html").match(/<script>([\s\S]*?)<\/script>/)[1];
+  const audio = { track: { kind: "audio" }, jitterBufferTarget: 0 };
+  const video = { track: { kind: "video" }, jitterBufferTarget: 0 };
+  const legacy = { track: { kind: "audio" }, playoutDelayHint: 0 };
+  runInNewContext(script, {
+    location: { pathname: "/player/test" },
+    document: { body: {}, getElementById: () => ({ play: async () => {} }) },
+    RTCPeerConnection: class extends Peer {
+      getReceivers() { return [audio, video, legacy]; }
+    },
+    fetch: async () => ({ ok: true, json: async () => ({}), headers: { get: () => null }, text: async () => "" }),
+    addEventListener() {}, setTimeout: () => 1, clearTimeout, AbortSignal,
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(video.jitterBufferTarget > 0);
+  assert.equal(audio.jitterBufferTarget, video.jitterBufferTarget);
+  assert.equal(legacy.playoutDelayHint, video.jitterBufferTarget / 1000);
+});
+
 test("successful audio playback dismisses only the audio prompt", async () => {
   let blocked = true;
   const video = { play: () => blocked ? Promise.reject(new Error("blocked")) : Promise.resolve() };
