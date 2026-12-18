@@ -36,3 +36,6 @@ require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/crypto v0.53.0 // indirect
 )
+
+// Unused go-mp4 CLI dependency. This revision ships without a license.
+exclude github.com/sunfish-shogi/bufseekio v0.0.0-20210207115823-a4185644b365
