@@ -151,3 +151,20 @@ func TestFirstLaunchUsesControlPort(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, DefaultControlPort, cfg.ControlPort)
 }
+
+func TestDiscoveredHost(t *testing.T) {
+	for _, host := range []string{"stream.example.com", "192.0.2.9", "2001:db8::1"} {
+		t.Run(host, func(t *testing.T) {
+			cfg := &Config{path: t.TempDir() + "/config.json", PublicHost: host}
+			require.NoError(t, cfg.SetPublicHost("192.0.2.2"))
+			assert.Equal(t, host, cfg.Host())
+		})
+	}
+}
+
+func TestRefreshDiscoveredHost(t *testing.T) {
+	cfg := &Config{path: t.TempDir() + "/config.json"}
+	require.NoError(t, cfg.SetPublicHost("192.0.2.1"))
+	require.NoError(t, cfg.SetPublicHost("192.0.2.2"))
+	assert.Equal(t, "192.0.2.2", cfg.Host())
+}

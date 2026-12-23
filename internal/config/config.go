@@ -95,6 +95,8 @@ type Config struct {
 	IngestsMode bool   `json:"-"`
 	Version     int    `json:"version"`
 	PublicHost  string `json:"publicHost"`
+	// Only refresh a host that still matches the last automatic discovery.
+	DiscoveredHost string `json:"discoveredHost,omitempty"`
 	// Bind addresses can restrict signaling and control to a LAN or VPN interface.
 	SignalBind    string `json:"signalBind,omitempty"`
 	ControlBind   string `json:"controlBind,omitempty"`
@@ -134,14 +136,14 @@ func (c *Config) SetPublicHost(host string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.PublicHost == host {
+	if c.PublicHost == host || (c.PublicHost != "" && c.PublicHost != c.DiscoveredHost) {
 		return nil
 	}
 
-	previous := c.PublicHost
-	c.PublicHost = host
+	previous, discovered := c.PublicHost, c.DiscoveredHost
+	c.PublicHost, c.DiscoveredHost = host, host
 	if err := c.saveLocked(); err != nil {
-		c.PublicHost = previous
+		c.PublicHost, c.DiscoveredHost = previous, discovered
 
 		return err
 	}

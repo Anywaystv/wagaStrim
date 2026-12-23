@@ -53,7 +53,7 @@ test("reachability stays visible and refreshes masked and visible links", async 
     fetch: async path => {
       if (path === "/api/reachability" && fail) throw new Error("offline");
       return { ok: true, json: async () => path === "/api/reachability" ? {
-        publicHost, lanHosts: ["192.168.1.2"], signalPort: 7331, mediaPort: 7332,
+        publicHost, linkHost: publicHost === "203.0.113.5" ? "stream.example.com" : publicHost, lanHosts: ["192.168.1.2"], signalPort: 7331, mediaPort: 7332,
         note: "Ports not verified.", socketNote: "<img src=x onerror=alert(1)>",
       } : {} };
     },
@@ -83,7 +83,7 @@ test("reachability stays visible and refreshes masked and visible links", async 
     assert.equal(links[1].textContent, links[1].dataset.secret);
     if (host) {
       assert.ok(bold.includes(host));
-      assert.equal(new URL(links[0].dataset.secret).hostname, host.includes(":") ? `[${host}]` : host);
+      assert.equal(new URL(links[0].dataset.secret).hostname, host.includes(":") ? `[${host}]` : "stream.example.com");
     } else {
       assert.equal(links[0].dataset.secret, before);
     }

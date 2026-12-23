@@ -26,6 +26,7 @@ const probeTimeout = 3 * time.Second
 
 // Report is what the UI shows about reachability.
 type Report struct {
+	LinkHost   string   `json:"linkHost,omitempty"`
 	PublicHost string   `json:"publicHost"`
 	LANHosts   []string `json:"lanHosts"`
 	MediaPort  int      `json:"mediaPort"`
