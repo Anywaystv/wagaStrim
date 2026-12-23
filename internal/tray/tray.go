@@ -35,6 +35,7 @@ func Run(ctx context.Context, uiAddr string, log logging.LeveledLogger, stop con
 		quit := systray.AddMenuItem("Quit", "Stop wagaStrim")
 
 		go func() {
+			defer systray.Quit()
 			for {
 				select {
 				case <-open.ClickedCh:
@@ -46,8 +47,6 @@ func Run(ctx context.Context, uiAddr string, log logging.LeveledLogger, stop con
 
 					return
 				case <-ctx.Done():
-					systray.Quit()
-
 					return
 				}
 			}
