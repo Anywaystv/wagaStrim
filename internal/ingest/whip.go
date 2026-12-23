@@ -511,6 +511,11 @@ func (s *Server) watch(ing config.Ingest, session *Session, peer *webrtc.PeerCon
 		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
 			stopPairs()
 			s.stopSession(session)
+			if state == webrtc.PeerConnectionStateFailed {
+				if err := peer.Close(); err != nil {
+					s.log.Warnf("close failed publisher: %v", err)
+				}
+			}
 		default:
 		}
 	})

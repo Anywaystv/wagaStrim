@@ -154,3 +154,21 @@ func TestFailedNegotiationReleasesCamera(t *testing.T) {
 	_, _, err = server.Publish(ing.SenderKey, offerFrom(t, peer))
 	require.NoError(t, err)
 }
+
+func TestFailedPublisherClosesPeer(t *testing.T) {
+	server, ing := newTestServer(t)
+	server.engine.SetICETimeouts(time.Second, time.Second, 100*time.Millisecond)
+	peer, _ := publisher(t)
+	offer := offerFrom(t, peer)
+	require.NoError(t, peer.Close())
+
+	_, resource, err := server.Publish(ing.SenderKey, offer)
+	require.NoError(t, err)
+	session, ok := server.session(resource)
+	require.True(t, ok)
+	require.Eventually(t, func() bool {
+		_, exists := server.session(resource)
+
+		return !exists && session.peer.ConnectionState() == webrtc.PeerConnectionStateClosed
+	}, 6*time.Second, 20*time.Millisecond)
+}
