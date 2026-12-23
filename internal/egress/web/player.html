@@ -89,6 +89,8 @@
     retry = Math.min(retry * 2, 15000);
   };
 
+  const videoOnly = value => value.clocks?.length === 1 && value.clocks[0].kind === "video";
+
   async function connect() {
     disconnect();
     settings = await playbackSettings();
@@ -108,7 +110,8 @@
     const current = active = { peer, player: null, clocks: settings.clocks };
 
     peer.addTransceiver("video", { direction: "recvonly" });
-    peer.addTransceiver("audio", { direction: "recvonly" });
+    // OBS can connect without rendering a video-only stream if the offer includes audio.
+    if (!videoOnly(settings)) peer.addTransceiver("audio", { direction: "recvonly" });
 
     peer.ontrack = (ev) => {
       if (active !== current) return;
@@ -209,7 +212,8 @@
       if (stopped || active !== current) return;
       if (notice.textContent === settingsWarning) notice.hidden = true;
       const tracks = value => (value.clocks || []).map(track => track.kind + ":" + track.mime).sort().join();
-      if (!!next.dynamicDelay !== !!settings.dynamicDelay || (next.dynamicDelay && tracks(next) !== tracks(settings))
+      if (!!next.dynamicDelay !== !!settings.dynamicDelay || videoOnly(next) !== videoOnly(settings)
+          || (next.dynamicDelay && tracks(next) !== tracks(settings))
           || (current.player && clockRecovery(current, next.clocks))) {
         standardOnly = false;
         notice.hidden = true;
