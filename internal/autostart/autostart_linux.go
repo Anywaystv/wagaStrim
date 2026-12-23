@@ -83,14 +83,14 @@ func Enable(ctx context.Context) error {
 	return nil
 }
 
-// Disable stops the unit and deletes it, leaving no orphaned file behind.
+// Disable removes the login entry and leaves the current session running.
 func Disable(ctx context.Context) error {
 	path, err := unitPath()
 	if err != nil {
 		return err
 	}
 
-	_ = run(ctx, "--user", "disable", "--now", unitName)
+	_ = run(ctx, "--user", "disable", unitName)
 
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("%w: %w", ErrUnregister, err)
