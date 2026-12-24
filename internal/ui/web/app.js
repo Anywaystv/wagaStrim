@@ -235,8 +235,8 @@ document.getElementById("check").addEventListener("click", async (ev) => {
     status.textContent = r.publicHost ? "Ports not verified. Test on mobile data." : "No public IP found. Try a local IP.";
 
     // Refresh the links without reloading away the check result.
-    if (r.publicHost) {
-      const host = r.publicHost.includes(":") ? `[${r.publicHost}]` : r.publicHost;
+    if (r.linkHost) {
+      const host = r.linkHost.includes(":") ? `[${r.linkHost}]` : r.linkHost;
       for (const box of document.querySelectorAll(".camera-card .secret[data-secret]")) {
         if (!box.dataset.secret.includes("://")) continue;
         const link = new URL(box.dataset.secret);

@@ -252,6 +252,8 @@ func (s *Server) handleReachability(wri http.ResponseWriter, req *http.Request) 
 	if report.PublicHost != "" && s.cfg.TLSCert == "" && s.cfg.PublicURL == "" {
 		if err := s.cfg.SetPublicHost(report.PublicHost); err != nil {
 			s.log.Warnf("save public host: %v", err)
+		} else {
+			report.LinkHost = s.cfg.Host()
 		}
 	}
 
