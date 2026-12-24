@@ -184,6 +184,32 @@ test("camera stats show live relay delay and catch-up without treating a saved l
   assert.equal(line.textContent, "Waiting for a publisher.");
 });
 
+test("the player requests stereo on the negotiated Opus payload only", async () => {
+  const script = read("internal/egress/web/player.html").match(/<script>([\s\S]*?)<\/script>/)[1];
+  const video = "a=rtpmap:111 H264/90000\r\na=fmtp:111 packetization-mode=1\r\n";
+  const opus = "a=rtpmap:109 opus/48000/2\r\n";
+  for (const [audio, expected] of [
+    ["", ""],
+    [opus + "a=fmtp:109 useinbandfec=1\r\n", opus + "a=fmtp:109 useinbandfec=1;stereo=1\r\n"],
+    [opus + "a=fmtp:109 sprop-stereo=0;stereo=0\r\n", opus + "a=fmtp:109 sprop-stereo=0;stereo=1\r\n"],
+    [opus + "a=fmtp:109 stereo=1\r\n", opus + "a=fmtp:109 stereo=1\r\n"],
+  ]) {
+    let local;
+    runInNewContext(script, {
+      location: { pathname: "/player/test" },
+      document: { body: {}, getElementById: () => ({ play: async () => {} }) },
+      RTCPeerConnection: class extends Peer {
+        async createOffer() { return { sdp: video + audio }; }
+        async setLocalDescription(offer) { local = offer.sdp; }
+      },
+      fetch: async () => ({ ok: true, json: async () => ({}), headers: { get: () => null }, text: async () => "" }),
+      addEventListener() {}, setTimeout: () => 1, clearTimeout, AbortSignal,
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(local, video + expected);
+  }
+});
+
 test("standard playback buffers audio and video together", async () => {
   const script = read("internal/egress/web/player.html").match(/<script>([\s\S]*?)<\/script>/)[1];
   const audio = { track: { kind: "audio" }, jitterBufferTarget: 0 };
