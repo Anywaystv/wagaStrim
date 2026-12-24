@@ -434,3 +434,27 @@ test("a slow stats response cannot overwrite a newer live report", async () => {
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(nodes["media-status"].textContent, "live");
 });
+
+test("video-only playback requests audio once it becomes available", async () => {
+  const script = read("internal/egress/web/player.html").match(/<script>([\s\S]*?)<\/script>/)[1];
+  const offers = [];
+  let clocks = [{ kind: "video", mime: "video/H264" }];
+  const context = {
+    location: { pathname: "/player/test" },
+    document: { body: {}, getElementById: () => ({ play: async () => {} }) },
+    RTCPeerConnection: class extends Peer {
+      constructor() { super(); offers.push([]); }
+      addTransceiver(kind) { offers.at(-1).push(kind); }
+    },
+    fetch: async () => ({ ok: true, json: async () => ({ clocks }), headers: { get: () => null }, text: async () => "" }),
+    addEventListener() {}, setTimeout: () => 1, clearTimeout, AbortSignal,
+  };
+  runInNewContext(script, context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(offers, [["video"]]);
+  clocks = [...clocks, { kind: "audio", mime: "audio/opus" }];
+  await runInNewContext("pollSettings()", context);
+  assert.equal(runInNewContext("active", context), null);
+  await runInNewContext("attempt()", context);
+  assert.deepEqual(offers[1], ["video", "audio"]);
+});
