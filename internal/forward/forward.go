@@ -30,8 +30,8 @@ var (
 )
 
 type options struct {
-	source, output, receiver, preset string
-	port                             int
+	source, output, receiver, key string
+	port                          int
 }
 
 func validEndpoint(raw, scheme, local string) bool {
@@ -86,12 +86,10 @@ func Run(ctx context.Context, args []string, log logging.LeveledLogger) error {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		return err
 	}
-	preset, err := writePreset(os.Getenv("WAGA_STREAM_KEY"))
-	if err != nil {
-		return err
+	opts.key = os.Getenv("WAGA_STREAM_KEY")
+	if !regexp.MustCompile(`^[a-zA-Z0-9_-]{1,256}$`).MatchString(opts.key) {
+		return errOutput
 	}
-	defer func() { _ = os.Remove(preset) }() //nolint:gosec // Only remove the file created by CreateTemp.
-	opts.preset = preset
 
 	lock, err := listenLocal(opts.port + 4)
 	if err != nil {

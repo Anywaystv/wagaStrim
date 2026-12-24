@@ -4,12 +4,16 @@
 package forward
 
 import (
+	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/bluenviron/gortmplib"
 	"github.com/pion/webrtc/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,16 +47,8 @@ func TestStreamKeyStaysOutOfCommand(t *testing.T) {
 	const secret = "live_123_test"
 	t.Setenv("WAGA_STREAM_KEY", secret)
 	t.Setenv("WAGA_RECEIVER_KEY", "receiver-secret")
-	_, err := writePreset("key\nrtmp_app=other")
-	require.ErrorIs(t, err, errOutput)
-	preset, err := writePreset(secret)
-	require.NoError(t, err)
-	defer func() { _ = os.Remove(preset) }()
-	content, err := os.ReadFile(preset) //nolint:gosec // Read back our test preset.
-	require.NoError(t, err)
-	require.Equal(t, "rtmp_playpath="+secret+"\n", string(content))
-	opts := options{preset: preset, output: outputURL}
-	cmd := opts.command(t.Context())
+	opts := options{key: secret, output: outputURL}
+	cmd := opts.command(t.Context(), "rtmp://127.0.0.1:12345/local/test")
 	require.NotContains(t, cmd.String(), secret)
 	require.NotContains(t, strings.Join(cmd.Env, " "), "WAGA_")
 	require.Contains(t, cmd.String(), "-c:v copy")
@@ -92,4 +88,51 @@ func TestFailedAnswerReleasesSubscription(t *testing.T) {
 	_, err = opts.subscribe(t.Context(), conn)
 	require.Error(t, err)
 	require.Len(t, deleted, 1)
+}
+
+func TestPublishPath(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	listen := func() net.Listener {
+		listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", "127.0.0.1:0")
+		require.NoError(t, err)
+		context.AfterFunc(ctx, func() { _ = listener.Close() })
+
+		return listener
+	}
+	local, remote := listen(), listen()
+	opts := options{output: "rtmp://" + remote.Addr().String() + "/app", key: "test-key"}
+	done := make(chan error, 1)
+	go func() { done <- opts.publishOutput(ctx, local, "token") }()
+	client := &gortmplib.Client{
+		URL:     &url.URL{Scheme: "rtmp", Host: local.Addr().String(), Path: "/local", Fragment: "token"},
+		Publish: true,
+	}
+	require.NoError(t, client.Initialize(ctx))
+	defer client.Close()
+	conn, err := remote.Accept()
+	require.NoError(t, err)
+	defer func() { _ = conn.Close() }()
+	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+	server := &gortmplib.ServerConn{RW: conn}
+	require.NoError(t, server.Initialize())
+	require.NoError(t, server.AcceptConn())
+	require.True(t, server.Publish)
+	require.Equal(t, "/app/test-key", server.URL.Path)
+	require.NoError(t, server.AcceptAction())
+	cancel()
+	<-done
+}
+
+func TestDiagnostics(t *testing.T) {
+	var logs diagnostics
+	for _, part := range []string{strings.Repeat("x", 8192), "rtmps://host/app/private Unknown enc", "oder abc"} {
+		n, err := logs.Write([]byte(part))
+		require.NoError(t, err)
+		require.Equal(t, len(part), n)
+	}
+	require.LessOrEqual(t, len(logs), 4096)
+	err := logs.failure(errLocal)
+	require.ErrorContains(t, err, "unknown encoder")
+	require.NotContains(t, err.Error(), "private")
 }
