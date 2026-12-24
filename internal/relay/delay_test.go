@@ -223,23 +223,43 @@ func TestASkipWaitingOnAKeyframeAsksAgainEverySecond(t *testing.T) {
 	}
 }
 
-func TestPacketsDueTogetherKeepTheirArrivalOrder(t *testing.T) {
-	buf := NewBuffer(10*time.Millisecond, testClock, "video/H264", nil)
-	defer buf.Close()
-
-	// One frame: ten packets, one timestamp, so all ten are due at the same
-	// instant and only the arrival order separates them. Ordering by playAt alone
-	// returned them shuffled, which reaches a receiver as gaps it asks to have
-	// filled.
-	for seq := uint16(1); seq <= 10; seq++ {
-		buf.Push(packet(seq, 0, idr()...))
+func TestFrameSequenceOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		arrival, want []uint16
+	}{
+		{"shuffled", []uint16{102, 100, 101}, []uint16{100, 101, 102}},
+		{"retransmitted", []uint16{102, 100, 100, 101, 102}, []uint16{100, 101, 102}},
+		{"rollover", []uint16{0, 65535, 1, 65534, 0}, []uint16{65534, 65535, 0, 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := NewBuffer(0, testClock, "video/H264", nil)
+			for _, seq := range tc.arrival {
+				buf.Push(packet(seq, 9000, interFrame()...))
+			}
+			buf.Close()
+			for _, seq := range tc.want {
+				got, ok := buf.Pop()
+				require.True(t, ok)
+				require.Equal(t, seq, got.SequenceNumber)
+			}
+			_, ok := buf.Pop()
+			require.False(t, ok)
+		})
 	}
+}
 
-	for want := uint16(1); want <= 10; want++ {
-		got, ok := buf.Pop()
-		require.True(t, ok)
-		require.Equal(t, want, got.SequenceNumber, "a frame must leave in the order it arrived")
-	}
+func TestDuplicateAfterPlayout(t *testing.T) {
+	buf := NewBuffer(0, testClock, "video/H264", nil)
+	buf.Push(packet(1, 0, idr()...))
+	_, ok := buf.Pop()
+	require.True(t, ok)
+	buf.Push(packet(1, 0, idr()...))
+	buf.Push(packet(2, 0, interFrame()...))
+	buf.Close()
+	pkt, ok := buf.Pop()
+	require.True(t, ok)
+	require.EqualValues(t, 2, pkt.SequenceNumber)
 }
 
 func TestAFrameLeavesSpreadRatherThanAsOneBurst(t *testing.T) {

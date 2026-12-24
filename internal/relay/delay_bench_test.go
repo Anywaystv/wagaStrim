@@ -21,6 +21,7 @@ func BenchmarkBufferPushPop(b *testing.B) {
 	b.ResetTimer()
 
 	for range b.N {
+		pkt.SequenceNumber++
 		buf.Push(pkt)
 		if _, ok := buf.Pop(); !ok {
 			b.Fatal("buffer drained early")
